@@ -1,5 +1,5 @@
 # Сборка node-gyp
-build/
+node_modules/
 gyp-*
 
 # Логи и системные файлы
