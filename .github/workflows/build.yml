@@ -105,7 +105,7 @@ jobs:
       # ---------------- Build mbedtls from source (arm/arm64) ----------------
       # Отказываемся от libmbedtls-dev:armhf/arm64 (404 в apt) —
       # собираем статическую mbedtls под целевой кросс-компилятор.
-      - name: Build mbedtls from source (arm/arm64)
+            - name: Build mbedtls from source (arm/arm64)
         if: matrix.os == 'ubuntu-22.04' && (matrix.arch == 'arm' || matrix.arch == 'arm64')
         shell: bash
         run: |
@@ -140,10 +140,10 @@ jobs:
 
           echo "=== Installing headers and static libs manually ==="
           mkdir -p "$PREFIX/include/mbedtls" "$PREFIX/include/psa" "$PREFIX/lib"
-          # Заголовки
+          
           cp -r include/mbedtls/* "$PREFIX/include/mbedtls/"
           cp -r include/psa/*       "$PREFIX/include/psa/" 2>/dev/null || true
-          # Статические библиотеки
+          
           cp library/libmbedcrypto.a library/libmbedx509.a library/libmbedtls.a "$PREFIX/lib/"
 
           echo "=== Installed files ==="
@@ -154,49 +154,7 @@ jobs:
           echo "MBEDTLS_LIB=$PREFIX/lib"     >> "$GITHUB_ENV"
 
 
-        if: matrix.os == 'ubuntu-22.04' && (matrix.arch == 'arm' || matrix.arch == 'arm64')
-        shell: bash
-        run: |
-          set -e
-          MBEDTLS_VERSION=3.6.2
-          MBEDTLS_DIR="$PWD/.cache/mbedtls-${{ matrix.arch }}"
-          mkdir -p "$MBEDTLS_DIR"
-          cd "$MBEDTLS_DIR"
-
-          if [ "${{ matrix.arch }}" = "arm" ]; then
-            CC=arm-linux-gnueabihf-gcc
-            AR=arm-linux-gnueabihf-ar
-            PREFIX="$PWD/install-armhf"
-            EXTRA_CFLAGS="-march=armv7-a -mfpu=vfp -mfloat-abi=hard -fPIC"
-          else
-            CC=aarch64-linux-gnu-gcc
-            AR=aarch64-linux-gnu-ar
-            PREFIX="$PWD/install-arm64"
-            EXTRA_CFLAGS="-march=armv8-a -fPIC"
-          fi
-
-          echo "=== Downloading mbedtls ${MBEDTLS_VERSION} ==="
-          curl -fLO "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-${MBEDTLS_VERSION}/mbedtls-${MBEDTLS_VERSION}.tar.bz2"
-          tar -xjf "mbedtls-${MBEDTLS_VERSION}.tar.bz2"
-          cd "mbedtls-${MBEDTLS_VERSION}"
-
-          echo "=== Building static mbedtls (CC=$CC) ==="
-          make -j"$(nproc)" \
-               CC="$CC" AR="$AR" \
-               CFLAGS="$EXTRA_CFLAGS -O2" \
-               USE_SHARED_MBEDTLS_LIBRARY=0 \
-               lib
-
-          echo "=== Installing mbedtls to $PREFIX ==="
-          make install \
-               DESTDIR="$PREFIX" \
-               USE_SHARED_MBEDTLS_LIBRARY=0
-
-          ls -la "$PREFIX/usr/local/lib/"
-          ls -la "$PREFIX/usr/local/include/mbedtls/" | head
-
-          echo "MBEDTLS_INC=$PREFIX/usr/local/include" >> "$GITHUB_ENV"
-          echo "MBEDTLS_LIB=$PREFIX/usr/local/lib"     >> "$GITHUB_ENV"
+        
 
       # ---------------- macOS deps ----------------
       - name: Install macOS deps (arm64 → mbedtls)
