@@ -105,7 +105,7 @@ jobs:
       # ---------------- Build mbedtls from source (arm/arm64) ----------------
       # Отказываемся от libmbedtls-dev:armhf/arm64 (404 в apt) —
       # собираем статическую mbedtls под целевой кросс-компилятор.
-            - name: Build mbedtls from source (arm/arm64)
+      - name: Build mbedtls from source (arm/arm64)
         if: matrix.os == 'ubuntu-22.04' && (matrix.arch == 'arm' || matrix.arch == 'arm64')
         shell: bash
         run: |
