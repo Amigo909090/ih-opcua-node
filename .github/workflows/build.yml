@@ -181,6 +181,9 @@ jobs:
       - name: Install npm dependencies
         run: npm install
 
+      - name: Force install socks@1
+        run: npm install socks@1 --no-save
+
       # ---------------- Configure ----------------
       - name: Configure (Unix)
         if: matrix.os != 'windows-2022'
