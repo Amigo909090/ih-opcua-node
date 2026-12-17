@@ -157,22 +157,33 @@ jobs:
         
 
       # ---------------- macOS deps ----------------
-      - name: Install macOS deps (macos-14 — обе архитектуры)
-        if: startsWith(matrix.os, 'macos-')
-        run: |
-          brew install mbedtls
-          brew install openssl@3
-          sudo ln -sfn /usr/local/opt/openssl@3 /usr/local/openssl-x64
-          
-      - name: Install macOS deps (arm64 → mbedtls)
-        if: matrix.os == 'macos-latest' && matrix.arch == 'arm64'
+      - name: Install macOS deps (arm64 → brew mbedtls)
+        if: matrix.os == 'macos-14' && matrix.arch == 'arm64'
         run: brew install mbedtls
 
-      - name: Install macOS deps (x64 → OpenSSL)
-        if: matrix.os == 'macos-13' && matrix.arch == 'x64'
+      - name: Install macOS deps (x64 → build OpenSSL x86_64 from source)
+        if: matrix.os == 'macos-14' && matrix.arch == 'x64'
+        shell: bash
         run: |
-          brew install openssl@3
-          sudo ln -sfn /usr/local/opt/openssl@3 /usr/local/openssl-x64
+          set -e
+          OPENSSL_VERSION=3.0.13
+          OPENSSL_PREFIX=/usr/local/openssl-x64
+
+          sudo mkdir -p "$OPENSSL_PREFIX"
+          sudo chown -R "$USER" "$OPENSSL_PREFIX"
+
+          cd /tmp
+          curl -fLO "https://www.openssl.org/source/openssl-${OPENSSL_VERSION}.tar.gz"
+          tar -xzf "openssl-${OPENSSL_VERSION}.tar.gz"
+          cd "openssl-${OPENSSL_VERSION}"
+          
+          ./Configure darwin64-x86_64-cc no-shared --prefix="$OPENSSL_PREFIX"
+          make -j"$(sysctl -n hw.ncpu)"
+          make install_sw
+
+          echo "=== OpenSSL x86_64 installed ==="
+          ls -la "$OPENSSL_PREFIX/lib/"
+          file "$OPENSSL_PREFIX/lib/libssl.a" || true
 
       # ---------------- Windows deps ----------------
       - name: Install Windows deps (vcpkg mbedtls)
