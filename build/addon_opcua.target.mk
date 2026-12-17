@@ -172,7 +172,7 @@ LDFLAGS_Debug := \
 	-L$(builddir) \
 	-stdlib=libc++ \
 	-L/opt/homebrew/lib \
-	-L/Users/andreypetrov/Downloads/ih-libopcua-node/lib
+	-L/Users/andreypetrov/Downloads/ih-libopcua-node/lib/build
 
 LIBTOOLFLAGS_Debug := \
 	-undefined dynamic_lookup \
@@ -187,14 +187,14 @@ LDFLAGS_Release := \
 	-L$(builddir) \
 	-stdlib=libc++ \
 	-L/opt/homebrew/lib \
-	-L/Users/andreypetrov/Downloads/ih-libopcua-node/lib
+	-L/Users/andreypetrov/Downloads/ih-libopcua-node/lib/build
 
 LIBTOOLFLAGS_Release := \
 	-undefined dynamic_lookup \
 	-Wl,-search_paths_first
 
 LIBS := \
-	/Users/andreypetrov/Downloads/ih-libopcua-node/lib/libopcua_macos_arm64.a \
+	/Users/andreypetrov/Downloads/ih-libopcua-node/lib/build/libopcua_macos_arm64.a \
 	-lmbedtls \
 	-lmbedcrypto \
 	-lmbedx509
