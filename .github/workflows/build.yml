@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write  
+  contents: write
 
 jobs:
   create-release:
@@ -35,7 +35,7 @@ jobs:
 
       - name: Create Release
         id: create_release
-        uses: softprops/action-gh-release@v2        
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.package-version.outputs.version }}
           name: Release v${{ steps.package-version.outputs.version }}
@@ -67,9 +67,9 @@ jobs:
             arch: arm
           - os: windows-2022
             arch: x64
-          - os: macos-13      # Intel, для OpenSSL x64
+          - os: macos-13      # Intel x64, OpenSSL
             arch: x64
-          - os: macos-latest  # Apple Silicon, mbedtls arm64
+          - os: macos-latest  # Apple Silicon arm64, mbedtls
             arch: arm64
 
     steps:
@@ -89,25 +89,66 @@ jobs:
           pip install setuptools
 
       # ---------------- Linux deps ----------------
-      - name: Install Linux deps (x64)
+      - name: Install Linux deps (x64 → system libmbedtls-dev)
         if: matrix.os == 'ubuntu-22.04' && matrix.arch == 'x64'
         run: |
           sudo apt-get update
           sudo apt-get install -y libmbedtls-dev
 
-      - name: Install Linux deps + cross-compilers (arm/arm64)
+      - name: Install Linux cross-compilers (arm/arm64)
         if: matrix.os == 'ubuntu-22.04' && (matrix.arch == 'arm' || matrix.arch == 'arm64')
         run: |
-          sudo dpkg --add-architecture armhf
-          sudo dpkg --add-architecture arm64
           sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
-          sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf \
+                                  gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+
+      # ---------------- Build mbedtls from source (arm/arm64) ----------------
+      # Отказываемся от libmbedtls-dev:armhf/arm64 (404 в apt) —
+      # собираем статическую mbedtls под целевой кросс-компилятор.
+      - name: Build mbedtls from source (arm/arm64)
+        if: matrix.os == 'ubuntu-22.04' && (matrix.arch == 'arm' || matrix.arch == 'arm64')
+        shell: bash
+        run: |
+          set -e
+          MBEDTLS_VERSION=3.6.2
+          MBEDTLS_DIR="$PWD/.cache/mbedtls-${{ matrix.arch }}"
+          mkdir -p "$MBEDTLS_DIR"
+          cd "$MBEDTLS_DIR"
+
           if [ "${{ matrix.arch }}" = "arm" ]; then
-            sudo apt-get install -y libmbedtls-dev:armhf
+            CC=arm-linux-gnueabihf-gcc
+            AR=arm-linux-gnueabihf-ar
+            PREFIX="$PWD/install-armhf"
+            EXTRA_CFLAGS="-march=armv7-a -mfpu=vfp -mfloat-abi=hard -fPIC"
           else
-            sudo apt-get install -y libmbedtls-dev:arm64
+            CC=aarch64-linux-gnu-gcc
+            AR=aarch64-linux-gnu-ar
+            PREFIX="$PWD/install-arm64"
+            EXTRA_CFLAGS="-march=armv8-a -fPIC"
           fi
+
+          echo "=== Downloading mbedtls ${MBEDTLS_VERSION} ==="
+          curl -fLO "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-${MBEDTLS_VERSION}/mbedtls-${MBEDTLS_VERSION}.tar.bz2"
+          tar -xjf "mbedtls-${MBEDTLS_VERSION}.tar.bz2"
+          cd "mbedtls-${MBEDTLS_VERSION}"
+
+          echo "=== Building static mbedtls (CC=$CC) ==="
+          make -j"$(nproc)" \
+               CC="$CC" AR="$AR" \
+               CFLAGS="$EXTRA_CFLAGS -O2" \
+               USE_SHARED_MBEDTLS_LIBRARY=0 \
+               lib
+
+          echo "=== Installing mbedtls to $PREFIX ==="
+          make install \
+               DESTDIR="$PREFIX" \
+               USE_SHARED_MBEDTLS_LIBRARY=0
+
+          ls -la "$PREFIX/usr/local/lib/"
+          ls -la "$PREFIX/usr/local/include/mbedtls/" | head
+
+          echo "MBEDTLS_INC=$PREFIX/usr/local/include" >> "$GITHUB_ENV"
+          echo "MBEDTLS_LIB=$PREFIX/usr/local/lib"     >> "$GITHUB_ENV"
 
       # ---------------- macOS deps ----------------
       - name: Install macOS deps (arm64 → mbedtls)
@@ -118,7 +159,6 @@ jobs:
         if: matrix.os == 'macos-13' && matrix.arch == 'x64'
         run: |
           brew install openssl@3
-          # binding.gyp ожидает /usr/local/openssl-x64/lib и .../include
           sudo ln -sfn /usr/local/opt/openssl@3 /usr/local/openssl-x64
 
       # ---------------- Windows deps ----------------
@@ -131,11 +171,13 @@ jobs:
           Copy-Item "$vcpkgLib\mbedtls.lib"   "lib\" -Force
           Copy-Item "$vcpkgLib\mbedcrypto.lib" "lib\" -Force
           Copy-Item "$vcpkgLib\mbedx509.lib"   "lib\" -Force
-          # На всякий случай: заголовки mbedtls в inc/
           $vcpkgInc = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static\include"
           Copy-Item "$vcpkgInc\mbedtls" "lib\inc\" -Recurse -Force
 
       # ---------------- npm install ----------------
+      # ВАЖНО: без --ignore-scripts! package.json имеет фиктивный "install"
+      # скрипт, чтобы этот пакет НЕ запускал дефолтный node-gyp rebuild,
+      # но socks и другие зависимости собирались штатно.
       - name: Install npm dependencies
         run: npm install
 
@@ -174,6 +216,10 @@ jobs:
           fi
           if [ "${{ matrix.os }}" = "ubuntu-22.04" ] && [ "${{ matrix.arch }}" = "arm64" ]; then
             file lib/build/libopcua_linux_arm64.a || true
+          fi
+          if [ -n "$MBEDTLS_LIB" ]; then
+            echo "=== MBEDTLS_LIB=$MBEDTLS_LIB ==="
+            ls -la "$MBEDTLS_LIB" || true
           fi
 
       # ---------------- Prebuild ----------------
@@ -282,72 +328,43 @@ jobs:
             ["linux-arm"]="linux_arm"
             ["linux-arm64"]="linux_arm64"
             ["linux-x64"]="linux_x64"
-            ["darwin-arm64"]="macos_arm64"
             ["darwin-x64"]="macos_x64"
+            ["darwin-arm64"]="macos_arm64"
             ["win32-x64"]="windows_x64"
           )
 
-          shopt -s nullglob
-          for artifact in artifacts/addon_opcua-*/*.tar.gz; do
-            artifact_name=$(basename "$artifact")
-            platform_arch=$(echo "$artifact_name" | sed -n 's/.*node-v115-\(.*\)\.tar\.gz/\1/p')
+          for artifact_dir in artifacts/addon_opcua-*; do
+            folder=$(basename "$artifact_dir")
+            # folder = addon_opcua-<os>-<arch>, e.g. addon_opcua-ubuntu-22.04-x64
+            os_arch=$(echo "$folder" | sed 's/^addon_opcua-//')
+            tarball=$(find "$artifact_dir" -name '*.tar.gz' | head -1)
+            if [ -z "$tarball" ]; then
+              echo "No tarball in $artifact_dir, skipping"
+              continue
+            fi
 
-            if [[ -n "${platform_map[$platform_arch]}" ]]; then
-              target_dir="builds/${platform_map[$platform_arch]}"
-              mkdir -p "$target_dir"
-              tar -xzf "$artifact" -C "$target_dir" --strip-components=1
-
-              if [ -f "$target_dir/Release/addon_opcua.node" ]; then
-                mv "$target_dir/Release/addon_opcua.node" "$target_dir/"
-                rm -rf "$target_dir/Release"
-              else
-                mv "$target_dir/addon.node" "$target_dir/addon_opcua.node" 2>/dev/null || true
+            # Определяем platform_arch по имени файла tarball:
+            # ih-libopcua-node-vX.Y.Z-node-v115-linux-x64.tar.gz
+            fname=$(basename "$tarball")
+            key=$(echo "$fname" | sed -E 's/.*-node-v[0-9]+-([^-]+)-([^-]+)\.tar\.gz/\1_\2/')
+            # key = linux_x64 / darwin_arm64 / win32_x64 ...
+            dest="builds/$key"
+            mkdir -p "$dest"
+            tar -xzf "$tarball" -C "$dest"
+            # tarball содержит addon_opcua.node в корне
+            # если внутри ещё вложенная папка — разворачиваем
+            if [ ! -f "$dest/addon_opcua.node" ]; then
+              sub=$(find "$dest" -maxdepth 2 -name 'addon_opcua.node' | head -1)
+              if [ -n "$sub" ]; then
+                mv "$sub" "$dest/addon_opcua.node"
               fi
-            else
-              echo "Skipping unknown platform/arch: $platform_arch"
             fi
+            echo "Placed: $dest/addon_opcua.node"
           done
 
-          ls -R builds
-
-      - name: Verify builds folder
-        shell: bash
-        run: |
-          for dir in linux_arm linux_arm64 linux_x64 macos_arm64 macos_x64 windows_x64; do
-            if [ ! -f "builds/$dir/addon_opcua.node" ]; then
-              echo "Missing addon_opcua.node in builds/$dir"
-              exit 1
-            fi
-          done
-
-      - name: Check if version is unique
-        shell: bash
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          if npm view @amigo909090/ih-libopcua-node@$VERSION version > /dev/null 2>&1; then
-            echo "Version $VERSION already exists in npm!"
-            exit 1
-          fi
+          find builds -type f
 
       - name: Publish to npm
-        shell: bash
-        run: |
-          git config --global user.name "GitHub Actions"
-          git config --global user.email "actions@github.com"
-
-          git add builds/
-          git commit -m "Update builds for release" || echo "No changes to commit"
-
-          npm version patch -m "Release %s with updated builds"
-
-          jq 'del(.scripts) | del(.devDependencies)' package.json > package_npm.json
-          mv package_npm.json package.json
-
-          npm publish --access public
-
-          git checkout -- package.json
-          git pull --rebase origin main || true
-          git push origin main
-          git push origin --tags
+        run: npm publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -63,6 +63,8 @@
         ["OS=='linux' and target_arch=='arm64'", {
           "cflags": ["-fPIC", "-march=armv8-a"],
           "cflags_cc": ["-fPIC", "-march=armv8-a"],
+          "include_dirs": ["<(module_root_dir)/lib/src", "<(module_root_dir)/src", "<!(node -e \"console.log(process.env.MBEDTLS_INC||'')\")"],
+          "library_dirs": ["<!(node -e \"console.log(process.env.MBEDTLS_LIB||'')\")"],
           "libraries": [
             "<(module_root_dir)/lib/build/libopcua_linux_arm64.a",
             "-lmbedtls", "-lmbedcrypto", "-lmbedx509",
@@ -72,6 +74,8 @@
         ["OS=='linux' and target_arch=='arm'", {
           "cflags": ["-fPIC", "-march=armv7-a", "-mfpu=vfp", "-mfloat-abi=hard"],
           "cflags_cc": ["-fPIC", "-march=armv7-a", "-mfpu=vfp", "-mfloat-abi=hard"],
+          "include_dirs": ["<(module_root_dir)/lib/src", "<(module_root_dir)/src", "<!(node -e \"console.log(process.env.MBEDTLS_INC||'')\")"],
+          "library_dirs": ["<!(node -e \"console.log(process.env.MBEDTLS_LIB||'')\")"],
           "libraries": [
             "<(module_root_dir)/lib/build/libopcua_linux_arm.a",
             "-lmbedtls", "-lmbedcrypto", "-lmbedx509",
