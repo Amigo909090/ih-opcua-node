@@ -67,7 +67,7 @@ jobs:
             arch: arm
           - os: windows-2022
             arch: x64
-          - os: macos-15      
+          - os: macos-15-intel      
             arch: x64
           - os: macos-15  # Apple Silicon arm64, mbedtls
             arch: arm64
@@ -317,7 +317,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: addon_opcua-${{ matrix.os }}-${{ matrix.arch }}
-          path: prebuilds/ih-libopcua-node-v${{ steps.package-version.outputs.version }}-node-v115-${{ steps.platform-unix.outputs.platform || steps.platform-win.outputs.platform }}-${{ matrix.arch }}.tar.gz
+          path: prebuilds/@amigo909090/ih-libopcua-node-v${{ steps.package-version.outputs.version }}-node-v115-${{ ... }}-${{ matrix.arch }}.tar.gz
 
   update-builds-and-publish:
     needs: build-and-upload
