@@ -1,10 +1,32 @@
 #include "opcua_client.h"
 #include <openssl/err.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 #include <iostream>
 #include <sstream>
 #include <fstream>
 #include <filesystem>
+
+static std::string getLocalHostname() {
+#ifdef _WIN32
+    char buf[256];
+    DWORD size = sizeof(buf);
+    if (GetComputerNameA(buf, &size)) {
+        return std::string(buf, size);
+    }
+    return "localhost";
+#else
+    char buf[256];
+    if (gethostname(buf, sizeof(buf)) == 0) {
+        buf[sizeof(buf) - 1] = '\0';
+        return std::string(buf);
+    }
+    return "localhost";
+#endif
+}
 
 Napi::FunctionReference OPCUAClient::constructor;
 
@@ -161,271 +183,6 @@ OPCUAClient::~OPCUAClient() {
     if (client) { UA_Client_delete(client); client = nullptr; }
     tsfn.Release();
 }
-
-/*Napi::Value OPCUAClient::Connect(const Napi::CallbackInfo& info) {
-    Napi::Env env = info.Env();
-    if (info.Length() < 1 || !info[0].IsObject()) {
-        Napi::TypeError::New(env, "Expected an object").ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-
-    Napi::Object params = info[0].As<Napi::Object>();
-    std::string url = params.Get("url").As<Napi::String>().Utf8Value();
-
-    std::string username = "";
-    if (params.Has("username") && params.Get("username").IsString()) username = params.Get("username").As<Napi::String>().Utf8Value();
-    std::string password = "";
-    if (params.Has("password") && params.Get("password").IsString()) password = params.Get("password").As<Napi::String>().Utf8Value();
-
-    std::string certPath = "";
-    std::string keyPath = "";
-    if (params.Has("certPath") && params.Get("certPath").IsString() && params.Has("keyPath") && params.Get("keyPath").IsString()) {
-        certPath = params.Get("certPath").As<Napi::String>().Utf8Value();
-        keyPath = params.Get("keyPath").As<Napi::String>().Utf8Value();
-    }    
-
-    std::string serverCertPath = "";
-    if (params.Has("serverCertPath") && params.Get("serverCertPath").IsString()) serverCertPath = params.Get("serverCertPath").As<Napi::String>().Utf8Value();
-
-    bool trustServerCert = true; // по умолчанию — доверяем (как было)
-    if (params.Has("trustServerCert") && params.Get("trustServerCert").IsBoolean()) {
-        trustServerCert = params.Get("trustServerCert").As<Napi::Boolean>().Value();
-    }
-    printf("[DEBUG] trustServerCert = %s\n", trustServerCert ? "true" : "false");
-
-    std::string applicationUri = "";
-    if (params.Has("applicationUri") && params.Get("applicationUri").IsString()) {
-        applicationUri = params.Get("applicationUri").As<Napi::String>().Utf8Value();
-        printf("[DEBUG] ApplicationURI from JS: %s\n", applicationUri.c_str());
-    }
-
-    std::string securityModeStr = "SignAndEncrypt";
-    if (params.Has("securityMode") && params.Get("securityMode").IsString()) {
-        securityModeStr = params.Get("securityMode").As<Napi::String>().Utf8Value();
-    }
-    std::string securityPolicyStr = "";
-    if (params.Has("securityPolicy") && params.Get("securityPolicy").IsString()) {
-        securityPolicyStr = params.Get("securityPolicy").As<Napi::String>().Utf8Value();
-    }
-
-    std::lock_guard<std::recursive_mutex> lock(clientMutex);
-    if (client) {
-        UA_Client_delete(client);
-        client = nullptr;
-    }
-
-    // =====================================================================
-    // 1. ПОЛУЧАЕМ POLICYID И СЕРТИФИКАТ СЕРВЕРА ЧЕРЕЗ GETENDPOINTS
-    // =====================================================================
-    UA_UserTokenPolicy* serverUsernamePolicy = nullptr;
-    UA_ByteString extractedServerCertificate = UA_BYTESTRING_NULL;
-    UA_Byte serverSecurityLevel = 0;
-    UA_EndpointDescription* endpoints = nullptr;
-    size_t endpointsSize = 0;
-    
-    UA_Client* tempClient = UA_Client_new();
-    UA_ClientConfig* tempConfig = UA_Client_getConfig(tempClient);
-    UA_ClientConfig_setDefault(tempConfig);
-    UA_CertificateGroup_AcceptAll(&tempConfig->certificateVerification);
-    
-    UA_EndpointDescription_clear(&tempConfig->endpoint);
-    UA_EndpointDescription_init(&tempConfig->endpoint);
-    tempConfig->endpoint.endpointUrl = UA_STRING_ALLOC(url.c_str());
-    tempConfig->endpoint.securityMode = UA_MESSAGESECURITYMODE_NONE;
-    tempConfig->endpoint.securityPolicyUri = UA_STRING_ALLOC("http://opcfoundation.org/UA/SecurityPolicy#None");
-    
-    UA_StatusCode getRes = UA_Client_getEndpoints(tempClient, url.c_str(), &endpointsSize, &endpoints);
-    UA_Client_delete(tempClient);
-
-    if (getRes == UA_STATUSCODE_GOOD) {
-        char targetPolicyStr[] = "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256";
-        UA_String targetPolicy = UA_STRING(targetPolicyStr);
-        
-        for (size_t i = 0; i < endpointsSize; i++) {
-            // Ищем эндпоинт с Basic256Sha256
-            if (endpoints[i].securityMode == UA_MESSAGESECURITYMODE_SIGNANDENCRYPT &&
-                UA_String_equal(&endpoints[i].securityPolicyUri, &targetPolicy)) {
-                
-                if (endpoints[i].serverCertificate.length > 0) {
-                    UA_ByteString_copy(&endpoints[i].serverCertificate, &extractedServerCertificate);
-                }
-                serverSecurityLevel = endpoints[i].securityLevel;
-
-                for (size_t j = 0; j < endpoints[i].userIdentityTokensSize; j++) {
-                    if (endpoints[i].userIdentityTokens[j].tokenType == UA_USERTOKENTYPE_USERNAME) {
-                        serverUsernamePolicy = &endpoints[i].userIdentityTokens[j];
-                        printf("[DEBUG] Dynamic PolicyId found: %.*s\n", (int)serverUsernamePolicy->policyId.length, serverUsernamePolicy->policyId.data);
-                        break;
-                    }
-                }
-            }
-            if (serverUsernamePolicy) break;
-        }
-        UA_Array_delete(endpoints, endpointsSize, &UA_TYPES[UA_TYPES_ENDPOINTDESCRIPTION]);
-    } else {
-        printf("[DEBUG] GetEndpoints failed: 0x%08X. Using fallbacks.\n", getRes);
-    }
-
-    // =====================================================================
-    // 2. ИНИЦИАЛИЗАЦИЯ ОСНОВНОГО КЛИЕНТА
-    // =====================================================================
-    client = UA_Client_new();
-    UA_ClientConfig* config = UA_Client_getConfig(client);
-    UA_ClientConfig_setDefault(config);
-
-    UA_ByteString finalServerCert = UA_BYTESTRING_NULL;
-    if (!serverCertPath.empty()) {
-        finalServerCert = loadFileToByteString(serverCertPath);
-    } else if (extractedServerCertificate.length > 0) {
-        UA_ByteString_copy(&extractedServerCertificate, &finalServerCert);
-    }
-
-    // Настраиваем шифрование только если есть сертификаты клиента
-    
-
-    if (!certPath.empty() && !keyPath.empty()) {
-        UA_ByteString certificate = loadFileToByteString(certPath);
-        UA_ByteString privateKey = loadFileToByteString(keyPath);
-
-        UA_ByteString trustList[1];
-        size_t trustListSize = 0;
-        if (finalServerCert.length > 0) {
-            trustList[0] = finalServerCert;
-            trustListSize = 1;
-        }
-
-        UA_ClientConfig_setDefaultEncryption(
-            config, certificate, privateKey, trustList, trustListSize, nullptr, 0);
-        UA_ByteString_clear(&certificate);
-        UA_ByteString_clear(&privateKey);
-
-        if (trustServerCert) {
-            // Доверяем ЛЮБОМУ сертификату сервера
-            UA_CertificateGroup_AcceptAll(&config->certificateVerification);
-            printf("[DEBUG] Trust server cert: YES (AcceptAll)\n");
-        } else {
-            // Строгая проверка: сертификат сервера должен быть в trustList
-            printf("[DEBUG] Trust server cert: NO (strict verification, trustListSize=%zu)\n",
-                trustListSize);
-            // setDefaultEncryption уже установил проверку по trustList
-        }
-    } else {
-        // Без клиентского сертификата проверять нечего (обычно securityMode=None)
-        if (trustServerCert) {
-            UA_CertificateGroup_AcceptAll(&config->certificateVerification);
-        }
-        printf("[DEBUG] No client cert, trustServerCert=%s\n",
-            trustServerCert ? "true" : "false");
-    }
-
-    // Устанавливаем ApplicationURI
-    UA_String_clear(&config->clientDescription.applicationUri);if (!applicationUri.empty()) {
-    config->clientDescription.applicationUri = UA_STRING_ALLOC(applicationUri.c_str());
-    } else {
-        // ⚠️ НОВЫЙ дефолт — совпадает с certmanager.js
-        char hostname[256];
-        if (gethostname(hostname, sizeof(hostname)) == 0) {
-            hostname[sizeof(hostname) - 1] = '\0';
-            // gethostname на macOS может вернуть без .local, но node-opcua os.hostname() возвращает с .local
-            std::string uri = std::string("urn:") + hostname + ":NodeOPCUA-Client";
-            config->clientDescription.applicationUri = UA_STRING_ALLOC(uri.c_str());
-            printf("[DEBUG] ApplicationURI auto from hostname: %s\n", uri.c_str());
-        } else {
-            config->clientDescription.applicationUri = UA_STRING_ALLOC("urn:localhost:NodeOPCUA-Client");
-            printf("[DEBUG] ApplicationURI default (fallback): urn:localhost:NodeOPCUA-Client\n");
-        }
-    }
-
-    // =====================================================================
-    // 3. НАСТРОЙКА ENDPOINT (только когда нужно — для username или сертификатов)
-    // =====================================================================
-    bool needForceEndpoint = (!username.empty() && !password.empty()) 
-                          || (!certPath.empty() && !keyPath.empty());
-
-    if (needForceEndpoint) {
-        UA_EndpointDescription_clear(&config->endpoint);
-        UA_EndpointDescription_init(&config->endpoint);
-        config->endpoint.endpointUrl = UA_STRING_ALLOC(url.c_str());
-        config->endpoint.securityLevel = serverSecurityLevel > 0 ? serverSecurityLevel : 3;
-
-        config->endpoint.userIdentityTokensSize = 1;
-        config->endpoint.userIdentityTokens = (UA_UserTokenPolicy*)UA_malloc(sizeof(UA_UserTokenPolicy));
-        UA_UserTokenPolicy_init(&config->endpoint.userIdentityTokens[0]);
-
-        if (!certPath.empty() && !keyPath.empty()) {
-            // === РЕЖИМ С ШИФРОВАНИЕМ ===
-            config->endpoint.securityMode = UA_MESSAGESECURITYMODE_SIGNANDENCRYPT;
-            config->endpoint.securityPolicyUri = UA_STRING_ALLOC("http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256");
-            if (finalServerCert.length > 0) {
-                UA_ByteString_copy(&finalServerCert, &config->endpoint.serverCertificate);
-            }
-            if (!username.empty() && !password.empty()) {
-                config->endpoint.userIdentityTokens[0].tokenType = UA_USERTOKENTYPE_USERNAME;
-                if (serverUsernamePolicy) {
-                    UA_String_copy(&serverUsernamePolicy->policyId, &config->endpoint.userIdentityTokens[0].policyId);
-                    UA_String_copy(&serverUsernamePolicy->securityPolicyUri, &config->endpoint.userIdentityTokens[0].securityPolicyUri);
-                } else {
-                    config->endpoint.userIdentityTokens[0].policyId = UA_STRING_ALLOC("usernamePassword_0");
-                }
-            } else {
-                config->endpoint.userIdentityTokens[0].tokenType = UA_USERTOKENTYPE_ANONYMOUS;
-                config->endpoint.userIdentityTokens[0].policyId = UA_STRING_ALLOC("anonymous");
-            }
-        }
-
-        UA_UserTokenPolicy_clear(&config->userTokenPolicy);
-        UA_UserTokenPolicy_copy(&config->endpoint.userIdentityTokens[0], &config->userTokenPolicy);
-
-        if (!username.empty() && !password.empty()) {
-            if (serverUsernamePolicy && serverUsernamePolicy->securityPolicyUri.length > 0) {
-                UA_String_copy(&serverUsernamePolicy->securityPolicyUri, &config->authSecurityPolicyUri);
-            }
-        } else {
-            UA_String_clear(&config->authSecurityPolicyUri);
-        }
-    } else {
-        // === ЧИСТЫЙ АНОНИМНЫЙ РЕЖИМ ===
-        // НЕ форсируем endpoint — open62541 сам сделает GetEndpoints
-        // и выберет правильную анонимную политику.
-        config->securityMode = UA_MESSAGESECURITYMODE_NONE;
-        UA_String_clear(&config->securityPolicyUri);
-        config->securityPolicyUri = UA_STRING_ALLOC("http://opcfoundation.org/UA/SecurityPolicy#None");
-        UA_String_clear(&config->authSecurityPolicyUri);
-        printf("[DEBUG] Anonymous mode: letting open62541 auto-discover endpoint\n");
-    }
-
-    if (finalServerCert.length > 0) UA_ByteString_clear(&finalServerCert);
-    if (extractedServerCertificate.length > 0) UA_ByteString_clear(&extractedServerCertificate);
-
-    // =====================================================================
-    // 4. ПОДКЛЮЧЕНИЕ
-    // =====================================================================
-    UA_StatusCode retval;
-    if (!username.empty() && !password.empty()) {
-        retval = UA_Client_connectUsername(client, url.c_str(), username.c_str(), password.c_str());
-    } else {
-        retval = UA_Client_connect(client, url.c_str());
-    }
-
-    if (retval != UA_STATUSCODE_GOOD) {
-        UA_Client_delete(client); client = nullptr;
-        char msgBuf[128];
-        snprintf(msgBuf, sizeof(msgBuf), "Connect failed: 0x%08X", retval);
-        Napi::Error::New(env, msgBuf).ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-
-    connected = true;
-    StartIterate();
-
-    tsfn.NonBlockingCall([](Napi::Env env, Napi::Function jsCallback) {
-        Napi::Object eventObj = Napi::Object::New(env);
-        eventObj.Set("event", Napi::String::New(env, "opened"));
-        jsCallback.Call({Napi::String::New(env, "conn"), eventObj});
-    });
-
-    return Napi::Boolean::New(env, true);
-}*/
 
 Napi::Value OPCUAClient::Connect(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
@@ -611,17 +368,10 @@ Napi::Value OPCUAClient::Connect(const Napi::CallbackInfo& info) {
     if (!applicationUri.empty()) {
         config->clientDescription.applicationUri = UA_STRING_ALLOC(applicationUri.c_str());
     } else {
-        char hostname[256];
-        if (gethostname(hostname, sizeof(hostname)) == 0) {
-            hostname[sizeof(hostname) - 1] = '\0';
-            std::string uri = std::string("urn:") + hostname + ":NodeOPCUA-Client";
-            config->clientDescription.applicationUri = UA_STRING_ALLOC(uri.c_str());
-            printf("[DEBUG] ApplicationURI auto from hostname: %s\n", uri.c_str());
-        } else {
-            config->clientDescription.applicationUri =
-                UA_STRING_ALLOC("urn:localhost:NodeOPCUA-Client");
-            printf("[DEBUG] ApplicationURI default (fallback): urn:localhost:NodeOPCUA-Client\n");
-        }
+        std::string hostname = getLocalHostname();
+        std::string uri = std::string("urn:") + hostname + ":NodeOPCUA-Client";
+        config->clientDescription.applicationUri = UA_STRING_ALLOC(uri.c_str());
+        printf("[DEBUG] ApplicationURI auto from hostname: %s\n", uri.c_str());
     }
 
     // =====================================================================

@@ -67,7 +67,7 @@ jobs:
             arch: arm
           - os: windows-2022
             arch: x64
-          - os: macos-13      # Intel x64, OpenSSL
+          - os: macos-14      
             arch: x64
           - os: macos-latest  # Apple Silicon arm64, mbedtls
             arch: arm64
@@ -157,6 +157,13 @@ jobs:
         
 
       # ---------------- macOS deps ----------------
+      - name: Install macOS deps (macos-14 — обе архитектуры)
+        if: startsWith(matrix.os, 'macos-')
+        run: |
+          brew install mbedtls
+          brew install openssl@3
+          sudo ln -sfn /usr/local/opt/openssl@3 /usr/local/openssl-x64
+          
       - name: Install macOS deps (arm64 → mbedtls)
         if: matrix.os == 'macos-latest' && matrix.arch == 'arm64'
         run: brew install mbedtls
@@ -205,9 +212,14 @@ jobs:
             export CXX=aarch64-linux-gnu-g++
             export LINK=aarch64-linux-gnu-g++
             npm run configure -- --arch=arm64
+          elif [ "${{ matrix.os }}" = "macos-14" ] && [ "${{ matrix.arch }}" = "x64" ]; then
+            export CFLAGS="-arch x86_64"
+            export CXXFLAGS="-arch x86_64"
+            export LDFLAGS="-arch x86_64"
+            npm run configure -- --arch=x64
           else
             npm run configure
-          fi
+          fi          
 
       - name: Configure (Windows)
         if: matrix.os == 'windows-2022'
@@ -246,9 +258,14 @@ jobs:
             export CXX=aarch64-linux-gnu-g++
             export LINK=aarch64-linux-gnu-g++
             npm run prebuild -- --arch arm64
+          elif [ "${{ matrix.os }}" = "macos-14" ] && [ "${{ matrix.arch }}" = "x64" ]; then
+            export CFLAGS="-arch x86_64"
+            export CXXFLAGS="-arch x86_64"
+            export LDFLAGS="-arch x86_64"
+            npm run prebuild -- --arch x64
           else
             npm run prebuild -- --arch ${{ matrix.arch }}
-          fi
+          fi          
 
       - name: Prebuild (Windows)
         if: matrix.os == 'windows-2022'
