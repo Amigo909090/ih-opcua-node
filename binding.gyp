@@ -83,6 +83,9 @@
           ]
         }],
         ["OS=='win' and target_arch=='x64'", {
+          "defines": [
+            "UA_ARCHITECTURE_WIN32"
+          ],
           "msvs_settings": {
             "VCCLCompilerTool": {
               "ExceptionHandling": 1,

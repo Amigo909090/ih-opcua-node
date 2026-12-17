@@ -127,6 +127,54 @@ jobs:
             EXTRA_CFLAGS="-march=armv8-a -fPIC"
           fi
 
+          curl -fLO "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-${MBEDTLS_VERSION}/mbedtls-${MBEDTLS_VERSION}.tar.bz2"
+          tar -xjf "mbedtls-${MBEDTLS_VERSION}.tar.bz2"
+          cd "mbedtls-${MBEDTLS_VERSION}"
+
+          echo "=== Building only libraries (CC=$CC) ==="
+          make -j"$(nproc)" \
+               CC="$CC" AR="$AR" \
+               CFLAGS="$EXTRA_CFLAGS -O2" \
+               USE_SHARED_MBEDTLS_LIBRARY=0 \
+               lib
+
+          echo "=== Installing headers and static libs manually ==="
+          mkdir -p "$PREFIX/include/mbedtls" "$PREFIX/include/psa" "$PREFIX/lib"
+          # Заголовки
+          cp -r include/mbedtls/* "$PREFIX/include/mbedtls/"
+          cp -r include/psa/*       "$PREFIX/include/psa/" 2>/dev/null || true
+          # Статические библиотеки
+          cp library/libmbedcrypto.a library/libmbedx509.a library/libmbedtls.a "$PREFIX/lib/"
+
+          echo "=== Installed files ==="
+          ls -la "$PREFIX/lib/"
+          ls -la "$PREFIX/include/mbedtls/" | head
+
+          echo "MBEDTLS_INC=$PREFIX/include" >> "$GITHUB_ENV"
+          echo "MBEDTLS_LIB=$PREFIX/lib"     >> "$GITHUB_ENV"
+
+
+        if: matrix.os == 'ubuntu-22.04' && (matrix.arch == 'arm' || matrix.arch == 'arm64')
+        shell: bash
+        run: |
+          set -e
+          MBEDTLS_VERSION=3.6.2
+          MBEDTLS_DIR="$PWD/.cache/mbedtls-${{ matrix.arch }}"
+          mkdir -p "$MBEDTLS_DIR"
+          cd "$MBEDTLS_DIR"
+
+          if [ "${{ matrix.arch }}" = "arm" ]; then
+            CC=arm-linux-gnueabihf-gcc
+            AR=arm-linux-gnueabihf-ar
+            PREFIX="$PWD/install-armhf"
+            EXTRA_CFLAGS="-march=armv7-a -mfpu=vfp -mfloat-abi=hard -fPIC"
+          else
+            CC=aarch64-linux-gnu-gcc
+            AR=aarch64-linux-gnu-ar
+            PREFIX="$PWD/install-arm64"
+            EXTRA_CFLAGS="-march=armv8-a -fPIC"
+          fi
+
           echo "=== Downloading mbedtls ${MBEDTLS_VERSION} ==="
           curl -fLO "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-${MBEDTLS_VERSION}/mbedtls-${MBEDTLS_VERSION}.tar.bz2"
           tar -xjf "mbedtls-${MBEDTLS_VERSION}.tar.bz2"
