@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Cross-platform Node.js native addon for OPC UA (open62541)",
   "main": "index.js",
+  "gypfile": false,
   "repository": {
     "type": "git",
     "url": "https://github.com/Amigo909090/ih-opcua-node.git"
