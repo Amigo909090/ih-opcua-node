@@ -1,5 +1,5 @@
 {
-  "name": "ih-libopcua-node",
+  "name": "@amigo909090/ih-libopcua-node",
   "version": "1.0.0",
   "description": "Cross-platform Node.js native addon for OPC UA (open62541)",
   "main": "index.js",

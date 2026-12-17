@@ -11,7 +11,7 @@
       ],
       "include_dirs": [
         "<!@(node -p \"require('node-addon-api').include\")",
-        "lib/src",        
+        "lib/src",
         "src",
         "/usr/local/openssl-x64/include"
       ],
@@ -27,9 +27,9 @@
             "OTHER_CFLAGS": ["-Wall", "-Wno-unused-parameter"],
             "OTHER_CPLUSPLUSFLAGS": ["-Wall", "-Wno-unused-parameter", "-std=c++17", "-fexceptions"]
           },
-          "library_dirs": ["/opt/homebrew/lib", "<(module_root_dir)/lib"],
+          "library_dirs": ["/opt/homebrew/lib", "<(module_root_dir)/lib/build"],
           "libraries": [
-            "<(module_root_dir)/lib/libopcua_macos_arm64.a",
+            "<(module_root_dir)/lib/build/libopcua_macos_arm64.a",
             "-lmbedtls", "-lmbedcrypto", "-lmbedx509"
           ]
         }],
@@ -42,11 +42,11 @@
             "OTHER_CPLUSPLUSFLAGS": ["-Wall", "-Wno-unused-parameter", "-std=c++17", "-fexceptions"]
           },
           "library_dirs": [
-            "<(module_root_dir)/lib",
+            "<(module_root_dir)/lib/build",
             "/usr/local/openssl-x64/lib"
           ],
           "libraries": [
-            "<(module_root_dir)/lib/libopcua_macos_x64.a",
+            "<(module_root_dir)/lib/build/libopcua_macos_x64.a",
             "/usr/local/openssl-x64/lib/libssl.a",
             "/usr/local/openssl-x64/lib/libcrypto.a"
           ]
@@ -55,7 +55,7 @@
           "cflags": ["-fPIC"],
           "cflags_cc": ["-fPIC"],
           "libraries": [
-            "<(module_root_dir)/lib/libopcua_linux_x64.a",
+            "<(module_root_dir)/lib/build/libopcua_linux_x64.a",
             "-lmbedtls", "-lmbedcrypto", "-lmbedx509",
             "-lpthread", "-lrt", "-lm"
           ]
@@ -64,7 +64,7 @@
           "cflags": ["-fPIC", "-march=armv8-a"],
           "cflags_cc": ["-fPIC", "-march=armv8-a"],
           "libraries": [
-            "<(module_root_dir)/lib/libopcua_linux_arm64.a",
+            "<(module_root_dir)/lib/build/libopcua_linux_arm64.a",
             "-lmbedtls", "-lmbedcrypto", "-lmbedx509",
             "-lpthread", "-lrt", "-lm"
           ]
@@ -73,7 +73,7 @@
           "cflags": ["-fPIC", "-march=armv7-a", "-mfpu=vfp", "-mfloat-abi=hard"],
           "cflags_cc": ["-fPIC", "-march=armv7-a", "-mfpu=vfp", "-mfloat-abi=hard"],
           "libraries": [
-            "<(module_root_dir)/lib/libopcua_linux_arm.a",
+            "<(module_root_dir)/lib/build/libopcua_linux_arm.a",
             "-lmbedtls", "-lmbedcrypto", "-lmbedx509",
             "-lpthread", "-lrt", "-lm"
           ]
@@ -85,8 +85,12 @@
               "AdditionalOptions": ["/std:c++17"]
             }
           },
+          "library_dirs": [
+            "<(module_root_dir)/lib/build",
+            "<(module_root_dir)/lib"
+          ],
           "libraries": [
-            "<(module_root_dir)/lib/libopcua_win_x64.lib",
+            "<(module_root_dir)/lib/build/libopcua_win_x64.lib",
             "mbedtls.lib", "mbedcrypto.lib", "mbedx509.lib",
             "-lws2_32.lib", "-liphlpapi.lib", "-lbcrypt.lib", "-lmsvcrt.lib"
           ]
