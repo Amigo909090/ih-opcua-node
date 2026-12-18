@@ -311,13 +311,18 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         with:
           tag_name: v${{ steps.package-version.outputs.version }}
-          files: prebuilds/@amigo909090/ih-libopcua-node-v${{ steps.package-version.outputs.version }}-node-v115-${{ steps.platform-unix.outputs.platform || steps.platform-win.outputs.platform }}-${{ matrix.arch }}.tar.gz
+          files: prebuilds/**/*.tar.gz
+
+      - name: Debug prebuilds directory
+        run: |
+          echo "=== prebuilds tree ==="
+          find prebuilds -type f
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: addon_opcua-${{ matrix.os }}-${{ matrix.arch }}
-          path: prebuilds/@amigo909090/ih-libopcua-node-v${{ steps.package-version.outputs.version }}-node-v115-${{ steps.platform-unix.outputs.platform || steps.platform-win.outputs.platform }}-${{ matrix.arch }}.tar.gz
+          path: prebuilds/**/*.tar.gz
           if-no-files-found: error
 
   update-builds-and-publish:
