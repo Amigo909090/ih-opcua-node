@@ -22,7 +22,7 @@
   },
   "keywords": ["native", "addon", "opcua", "open62541"],
   "author": "Amigo909090",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "files": ["index.js", "builds/", "examples/", "lib/"],
   "devDependencies": {
     "node-addon-api": "^7.1.1",
