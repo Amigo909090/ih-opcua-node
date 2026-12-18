@@ -358,44 +358,41 @@ jobs:
       - name: Update builds folder
         shell: bash
         run: |
+          set -e
           rm -rf builds
           mkdir -p builds
 
-          declare -A platform_map=(
-            ["linux-arm"]="linux_arm"
-            ["linux-arm64"]="linux_arm64"
-            ["linux-x64"]="linux_x64"
-            ["darwin-x64"]="macos_x64"
-            ["darwin-arm64"]="macos_arm64"
-            ["win32-x64"]="windows_x64"
-          )
+          shopt -s nullglob
+          dirs=(artifacts/addon_opcua-*)
+          if [ ${#dirs[@]} -eq 0 ]; then
+            echo "ERROR: no artifacts found in ./artifacts"
+            ls -la artifacts || true
+            exit 1
+          fi
 
-          for artifact_dir in artifacts/addon_opcua-*; do
-            folder=$(basename "$artifact_dir")
-            # folder = addon_opcua-<os>-<arch>, e.g. addon_opcua-ubuntu-22.04-x64
-            os_arch=$(echo "$folder" | sed 's/^addon_opcua-//')
+          for artifact_dir in "${dirs[@]}"; do
+            echo "Processing: $artifact_dir"
             tarball=$(find "$artifact_dir" -name '*.tar.gz' | head -1)
             if [ -z "$tarball" ]; then
               echo "No tarball in $artifact_dir, skipping"
               continue
             fi
 
-            # Определяем platform_arch по имени файла tarball:
-            # ih-libopcua-node-vX.Y.Z-node-v115-linux-x64.tar.gz
             fname=$(basename "$tarball")
             key=$(echo "$fname" | sed -E 's/.*-node-v[0-9]+-([^-]+)-([^-]+)\.tar\.gz/\1_\2/')
-            # key = linux_x64 / darwin_arm64 / win32_x64 ...
             dest="builds/$key"
             mkdir -p "$dest"
             tar -xzf "$tarball" -C "$dest"
-            # tarball содержит addon_opcua.node в корне
-            # если внутри ещё вложенная папка — разворачиваем
-            if [ ! -f "$dest/addon_opcua.node" ]; then
-              sub=$(find "$dest" -maxdepth 2 -name 'addon_opcua.node' | head -1)
-              if [ -n "$sub" ]; then
-                mv "$sub" "$dest/addon_opcua.node"
-              fi
+
+            # Ищем addon_opcua.node на любой глубине
+            sub=$(find "$dest" -name 'addon_opcua.node' | head -1)
+            if [ -n "$sub" ] && [ "$sub" != "$dest/addon_opcua.node" ]; then
+              mv "$sub" "$dest/addon_opcua.node"
             fi
+
+            # Убираем пустые промежуточные папки build/Release/
+            rm -rf "$dest/build"
+
             echo "Placed: $dest/addon_opcua.node"
           done
 
