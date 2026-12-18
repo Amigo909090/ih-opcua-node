@@ -162,7 +162,7 @@ jobs:
         run: brew install mbedtls
 
       - name: Install macOS deps (x64 → build OpenSSL x86_64 from source)
-        if: matrix.os == 'macos-15' && matrix.arch == 'x64'
+        if: runner.os == 'macOS' && runner.arch == 'X64'
         shell: bash
         run: |
           set -e
@@ -176,7 +176,7 @@ jobs:
           curl -fLO "https://www.openssl.org/source/openssl-${OPENSSL_VERSION}.tar.gz"
           tar -xzf "openssl-${OPENSSL_VERSION}.tar.gz"
           cd "openssl-${OPENSSL_VERSION}"
-          
+
           ./Configure darwin64-x86_64-cc no-shared --prefix="$OPENSSL_PREFIX"
           make -j"$(sysctl -n hw.ncpu)"
           make install_sw
@@ -317,7 +317,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: addon_opcua-${{ matrix.os }}-${{ matrix.arch }}
-          path: prebuilds/ih-libopcua-node-v${{ steps.package-version.outputs.version }}-node-v115-${{ steps.platform-unix.outputs.platform || steps.platform-win.outputs.platform }}-${{ matrix.arch }}.tar.gz
+          path: prebuilds/@amigo909090/ih-libopcua-node-v${{ steps.package-version.outputs.version }}-node-v115-${{ steps.platform-unix.outputs.platform || steps.platform-win.outputs.platform }}-${{ matrix.arch }}.tar.gz
 
   update-builds-and-publish:
     needs: build-and-upload
