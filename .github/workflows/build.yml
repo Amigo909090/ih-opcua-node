@@ -314,6 +314,7 @@ jobs:
           files: prebuilds/**/*.tar.gz
 
       - name: Debug prebuilds directory
+        shell: bash
         run: |
           echo "=== prebuilds tree ==="
           find prebuilds -type f
