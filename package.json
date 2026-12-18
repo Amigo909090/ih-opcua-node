@@ -1,6 +1,9 @@
 {
   "name": "@amigo909090/ih-libopcua-node",
   "version": "1.0.0",
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "Cross-platform Node.js native addon for OPC UA (open62541)",
   "main": "index.js",
   "gypfile": false,
