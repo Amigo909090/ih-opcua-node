@@ -318,6 +318,7 @@ jobs:
         with:
           name: addon_opcua-${{ matrix.os }}-${{ matrix.arch }}
           path: prebuilds/@amigo909090/ih-libopcua-node-v${{ steps.package-version.outputs.version }}-node-v115-${{ steps.platform-unix.outputs.platform || steps.platform-win.outputs.platform }}-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
 
   update-builds-and-publish:
     needs: build-and-upload
@@ -351,6 +352,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+
+      - name: List downloaded artifacts
+        run: |
+          echo "=== artifacts/ ==="
+          ls -la artifacts
+          echo "=== recursive ==="
+          find artifacts -maxdepth 3 -type f
 
       - name: Install jq
         run: sudo apt-get update && sudo apt-get install -y jq
