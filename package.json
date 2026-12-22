@@ -1,6 +1,6 @@
 {
   "name": "@amigo9090/ih-libopcua-node",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "publishConfig": {
     "access": "public"
   },
