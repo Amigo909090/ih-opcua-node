@@ -52,11 +52,11 @@
           ]
         }],
         ["OS=='linux' and target_arch=='x64'", {
-          "cflags": ["-fPIC"],
-          "cflags_cc": ["-fPIC"],
+          "cflags": ["-fPIC", "-fno-lto"],
+          "cflags_cc": ["-fPIC", "-fno-lto"],
+          "ldflags": ["-fno-lto"],
           "libraries": [
             "<(module_root_dir)/lib/build/libopcua_linux_x64.a",
-            "-lmbedtls", "-lmbedcrypto", "-lmbedx509",
             "-lpthread", "-lrt", "-lm"
           ]
         }],
