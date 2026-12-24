@@ -66,6 +66,7 @@ jobs:
           - os: ubuntu-22.04
             arch: arm
             container: ubuntu:20.04
+            options: --user root
           - os: windows-2022
             arch: x64
           - os: macos-15-intel       
@@ -78,7 +79,7 @@ jobs:
 
             # ---------- Container dependencies (только для ubuntu:20.04) ----------
       - name: Install container dependencies
-        if: matrix.container == 'ubuntu:20.04'
+        if: matrix.arch == 'arm' && matrix.os == 'ubuntu-22.04'
         run: |
           apt-get update
           apt-get install -y curl git python3 make g++ \
