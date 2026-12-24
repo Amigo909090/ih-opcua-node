@@ -871,48 +871,6 @@ Napi::Value OPCUAClient::BrowseRecursive(const Napi::CallbackInfo& info) {
 
 // ==================== НОВЫЙ МЕТОД: SUBSCRIBE ====================
 
-/*Napi::Value OPCUAClient::Subscribe(const Napi::CallbackInfo& info) {
-    Napi::Env env = info.Env();
-    if (info.Length() < 1 || !info[0].IsString()) {
-        Napi::TypeError::New(env, "Expected nodeId string").ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-    std::string nodeIdStr = info[0].As<Napi::String>().Utf8Value();
-    UA_NodeId nodeId = StringToNodeId(nodeIdStr);
-
-    std::lock_guard<std::recursive_mutex> lock(clientMutex);
-    if (!client || !connected) {
-        UA_NodeId_clear(&nodeId);
-        Napi::Error::New(env, "Not connected").ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-
-    UA_CreateSubscriptionRequest request = UA_CreateSubscriptionRequest_default();
-    UA_CreateSubscriptionResponse response = UA_Client_Subscriptions_create(client, request, this, nullptr, nullptr);
-
-    if (response.responseHeader.serviceResult != UA_STATUSCODE_GOOD) {
-        UA_NodeId_clear(&nodeId);
-        char errBuf[128]; snprintf(errBuf, sizeof(errBuf), "Failed to create subscription: 0x%08X", response.responseHeader.serviceResult);
-        Napi::Error::New(env, errBuf).ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-
-    UA_MonitoredItemCreateRequest monRequest = UA_MonitoredItemCreateRequest_default(nodeId);
-    UA_MonitoredItemCreateResult monResponse = UA_Client_MonitoredItems_createDataChange(
-        client, response.subscriptionId, UA_TIMESTAMPSTORETURN_BOTH,
-        monRequest, this, DataChangeCallback, nullptr);
-
-    UA_NodeId_clear(&nodeId);
-
-    if (monResponse.statusCode != UA_STATUSCODE_GOOD) {
-        char errBuf[128]; snprintf(errBuf, sizeof(errBuf), "Failed to create monitored item: 0x%08X", monResponse.statusCode);
-        Napi::Error::New(env, errBuf).ThrowAsJavaScriptException();
-        return env.Undefined();
-    }
-
-    return Napi::Number::New(env, monResponse.monitoredItemId);
-}*/
-
 Napi::Value OPCUAClient::Subscribe(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
     if (info.Length() < 1 || !info[0].IsString()) {
