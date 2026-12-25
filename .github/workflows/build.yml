@@ -337,6 +337,15 @@ jobs:
             exit 1
           fi
 
+          declare -A platform_map=(
+            ["linux-arm"]="linux_arm"
+            ["linux-arm64"]="linux_arm64"
+            ["linux-x64"]="linux_x64"
+            ["darwin-arm64"]="macos_arm64"
+            ["darwin-x64"]="macos_x64"
+            ["win32-x64"]="windows_x64"
+          )
+
           for artifact_dir in "${dirs[@]}"; do
             echo "Processing: $artifact_dir"
             tarball=$(find "$artifact_dir" -name '*.tar.gz' | head -1)
@@ -346,20 +355,24 @@ jobs:
             fi
 
             fname=$(basename "$tarball")
-            key=$(echo "$fname" | sed -E 's/.*-node-v[0-9]+-([^-]+)-([^-]+)\.tar\.gz/\1_\2/')
+            # Берём "darwin-x64" / "linux-arm" / "win32-x64" из имени tarball
+            platform_arch=$(echo "$fname" | sed -E 's/.*-node-v[0-9]+-(.+)\.tar\.gz/\1/')
+            key="${platform_map[$platform_arch]}"
+            if [ -z "$key" ]; then
+              echo "ERROR: unknown platform '$platform_arch' in $fname"
+              exit 1
+            fi
+
             dest="builds/$key"
             mkdir -p "$dest"
             tar -xzf "$tarball" -C "$dest"
 
-            # Ищем addon_opcua.node на любой глубине
             sub=$(find "$dest" -name 'addon_opcua.node' | head -1)
             if [ -n "$sub" ] && [ "$sub" != "$dest/addon_opcua.node" ]; then
               mv "$sub" "$dest/addon_opcua.node"
             fi
 
-            # Убираем пустые промежуточные папки build/Release/
             rm -rf "$dest/build"
-
             echo "Placed: $dest/addon_opcua.node"
           done
 
