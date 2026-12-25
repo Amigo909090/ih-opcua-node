@@ -7,8 +7,6 @@ DEFS_Debug := \
 	'-DUSING_UV_SHARED=1' \
 	'-DUSING_V8_SHARED=1' \
 	'-DV8_DEPRECATION_WARNINGS=1' \
-	'-DV8_DEPRECATION_WARNINGS' \
-	'-DV8_IMMINENT_DEPRECATION_WARNINGS' \
 	'-D_GLIBCXX_USE_CXX11_ABI=1' \
 	'-D_DARWIN_USE_64_BIT_INODE=1' \
 	'-D_LARGEFILE_SOURCE' \
@@ -19,16 +17,15 @@ DEFS_Debug := \
 	'-DUA_LOGLEVEL=200' \
 	'-DBUILDING_NODE_EXTENSION' \
 	'-DDEBUG' \
-	'-D_DEBUG' \
-	'-DV8_ENABLE_CHECKS'
+	'-D_DEBUG'
 
 # Flags passed to all source files.
 CFLAGS_Debug := \
 	-O0 \
 	-gdwarf-2 \
-	-mmacosx-version-min=11.0 \
+	-mmacosx-version-min=10.15 \
 	-arch \
-	arm64 \
+	x86_64 \
 	-Wall \
 	-Wendif-labels \
 	-W \
@@ -36,19 +33,13 @@ CFLAGS_Debug := \
 
 # Flags passed to only C files.
 CFLAGS_C_Debug := \
-	-fno-strict-aliasing \
-	-Wall \
-	-Wno-unused-parameter
+	-fno-strict-aliasing
 
 # Flags passed to only C++ files.
 CFLAGS_CC_Debug := \
-	-std=gnu++17 \
-	-stdlib=libc++ \
 	-fno-rtti \
-	-Wall \
-	-Wno-unused-parameter \
-	-std=c++17 \
-	-fexceptions
+	-fno-exceptions \
+	-fno-strict-aliasing
 
 # Flags passed to only ObjC files.
 CFLAGS_OBJC_Debug :=
@@ -57,13 +48,13 @@ CFLAGS_OBJC_Debug :=
 CFLAGS_OBJCC_Debug :=
 
 INCS_Debug := \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/include/node \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/src \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/deps/openssl/config \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/deps/openssl/openssl/include \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/deps/uv/include \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/deps/zlib \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/deps/v8/include \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/include/node \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/src \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/deps/openssl/config \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/deps/openssl/openssl/include \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/deps/uv/include \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/deps/zlib \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/deps/v8/include \
 	-I/Users/andreypetrov/Downloads/ih-libopcua-node/node_modules/node-addon-api \
 	-I$(srcdir)/lib/src \
 	-I$(srcdir)/src \
@@ -74,8 +65,6 @@ DEFS_Release := \
 	'-DUSING_UV_SHARED=1' \
 	'-DUSING_V8_SHARED=1' \
 	'-DV8_DEPRECATION_WARNINGS=1' \
-	'-DV8_DEPRECATION_WARNINGS' \
-	'-DV8_IMMINENT_DEPRECATION_WARNINGS' \
 	'-D_GLIBCXX_USE_CXX11_ABI=1' \
 	'-D_DARWIN_USE_64_BIT_INODE=1' \
 	'-D_LARGEFILE_SOURCE' \
@@ -90,9 +79,9 @@ DEFS_Release := \
 CFLAGS_Release := \
 	-O3 \
 	-gdwarf-2 \
-	-mmacosx-version-min=11.0 \
+	-mmacosx-version-min=10.15 \
 	-arch \
-	arm64 \
+	x86_64 \
 	-Wall \
 	-Wendif-labels \
 	-W \
@@ -100,19 +89,13 @@ CFLAGS_Release := \
 
 # Flags passed to only C files.
 CFLAGS_C_Release := \
-	-fno-strict-aliasing \
-	-Wall \
-	-Wno-unused-parameter
+	-fno-strict-aliasing
 
 # Flags passed to only C++ files.
 CFLAGS_CC_Release := \
-	-std=gnu++17 \
-	-stdlib=libc++ \
 	-fno-rtti \
-	-Wall \
-	-Wno-unused-parameter \
-	-std=c++17 \
-	-fexceptions
+	-fno-exceptions \
+	-fno-strict-aliasing
 
 # Flags passed to only ObjC files.
 CFLAGS_OBJC_Release :=
@@ -121,13 +104,13 @@ CFLAGS_OBJC_Release :=
 CFLAGS_OBJCC_Release :=
 
 INCS_Release := \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/include/node \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/src \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/deps/openssl/config \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/deps/openssl/openssl/include \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/deps/uv/include \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/deps/zlib \
-	-I/Users/andreypetrov/Library/Caches/node-gyp/18.20.8/deps/v8/include \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/include/node \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/src \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/deps/openssl/config \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/deps/openssl/openssl/include \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/deps/uv/include \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/deps/zlib \
+	-I/Users/andreypetrov/Library/Caches/node-gyp/20.19.0/deps/v8/include \
 	-I/Users/andreypetrov/Downloads/ih-libopcua-node/node_modules/node-addon-api \
 	-I$(srcdir)/lib/src \
 	-I$(srcdir)/src \
@@ -166,13 +149,10 @@ $(obj).$(TOOLSET)/$(TARGET)/%.o: $(obj)/%.cc FORCE_DO_CMD
 LDFLAGS_Debug := \
 	-undefined dynamic_lookup \
 	-Wl,-search_paths_first \
-	-mmacosx-version-min=11.0 \
+	-mmacosx-version-min=10.15 \
 	-arch \
-	arm64 \
-	-L$(builddir) \
-	-stdlib=libc++ \
-	-L/opt/homebrew/lib \
-	-L/Users/andreypetrov/Downloads/ih-libopcua-node/lib/build
+	x86_64 \
+	-L$(builddir)
 
 LIBTOOLFLAGS_Debug := \
 	-undefined dynamic_lookup \
@@ -181,23 +161,16 @@ LIBTOOLFLAGS_Debug := \
 LDFLAGS_Release := \
 	-undefined dynamic_lookup \
 	-Wl,-search_paths_first \
-	-mmacosx-version-min=11.0 \
+	-mmacosx-version-min=10.15 \
 	-arch \
-	arm64 \
-	-L$(builddir) \
-	-stdlib=libc++ \
-	-L/opt/homebrew/lib \
-	-L/Users/andreypetrov/Downloads/ih-libopcua-node/lib/build
+	x86_64 \
+	-L$(builddir)
 
 LIBTOOLFLAGS_Release := \
 	-undefined dynamic_lookup \
 	-Wl,-search_paths_first
 
-LIBS := \
-	/Users/andreypetrov/Downloads/ih-libopcua-node/lib/build/libopcua_macos_arm64.a \
-	-lmbedtls \
-	-lmbedcrypto \
-	-lmbedx509
+LIBS :=
 
 $(builddir)/addon_opcua.node: GYP_LDFLAGS := $(LDFLAGS_$(BUILDTYPE))
 $(builddir)/addon_opcua.node: LIBS := $(LIBS)

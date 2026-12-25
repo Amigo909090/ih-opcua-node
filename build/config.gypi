@@ -5,9 +5,7 @@
     "default_configuration": "Release",
     "defines": [],
     "include_dirs": [],
-    "libraries": [],
-    "msvs_configuration_platform": "ARM64",
-    "xcode_configuration_platform": "arm64"
+    "libraries": []
   },
   "variables": {
     "arm_fpu": "neon",
@@ -386,7 +384,7 @@
     "ossfuzz": "false",
     "shlib_suffix": "108.dylib",
     "single_executable_application": "true",
-    "target_arch": "arm64",
+    "target_arch": "arm",
     "v8_enable_31bit_smis_on_64bit_arch": 0,
     "v8_enable_gdbjit": 0,
     "v8_enable_hugepage": 0,
@@ -406,9 +404,10 @@
     "v8_use_siphash": 1,
     "want_separate_host_toolset": 0,
     "xcode_version": "16.0",
-    "nodedir": "/Users/andreypetrov/Library/Caches/node-gyp/18.20.8",
+    "nodedir": "/Users/andreypetrov/Library/Caches/node-gyp/20.19.0",
     "python": "/opt/homebrew/opt/python@3.14/bin/python3.14",
     "standalone_static_library": 1,
+    "target": "20.19.0",
     "global_prefix": "/Users/andreypetrov/.nvm/versions/node/v18.20.8",
     "local_prefix": "/Users/andreypetrov/Downloads/ih-libopcua-node",
     "globalconfig": "/Users/andreypetrov/.nvm/versions/node/v18.20.8/etc/npmrc",

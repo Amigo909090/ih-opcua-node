@@ -1,0 +1,419 @@
+name: Build Native Addon
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.18.0'
+
+      - name: Get package version
+        id: package-version
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+
+      - name: Delete existing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete v${{ steps.package-version.outputs.version }} --yes || true
+          git push origin :refs/tags/v${{ steps.package-version.outputs.version }} || true
+
+      - name: Create Release
+        id: create_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.package-version.outputs.version }}
+          name: Release v${{ steps.package-version.outputs.version }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+
+      - name: Save upload URL
+        run: echo "https://uploads.github.com/repos/${{ github.repository }}/releases/${{ steps.create_release.outputs.id }}/assets{?name,label}" > upload_url.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upload-url
+          path: upload_url.txt
+
+  build-and-upload:
+    needs: create-release
+    runs-on: ${{ matrix.os }}
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: x64
+          - os: ubuntu-22.04
+            arch: arm64
+          - os: ubuntu-22.04
+            arch: arm
+            container:
+              image: ubuntu:20.04  
+              options: --user root           
+          - os: windows-2022
+            arch: x64
+          - os: macos-15-intel       
+            arch: x64
+          - os: macos-15  # Apple Silicon arm64, mbedtls
+            arch: arm64
+
+    steps:
+      - uses: actions/checkout@v4
+
+            # ---------- Container dependencies (только для ubuntu:20.04) ----------
+      - name: Install container dependencies
+        if: matrix.arch == 'arm' && matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl git python3 make g++ \
+            gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install setuptools
+
+      # ---------- Linux deps (x64) ----------
+      - name: Install Linux deps (x64 → system libmbedtls-dev)
+        if: matrix.os == 'ubuntu-22.04' && matrix.arch == 'x64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmbedtls-dev
+
+      # ---------- Linux cross-compilers (arm64) ----------
+      - name: Install Linux cross-compilers (arm64)
+        if: matrix.os == 'ubuntu-22.04' && matrix.arch == 'arm64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+
+      # ---------- mbedtls from source (arm/arm64) ----------
+      - name: Build mbedtls from source (arm/arm64)
+        if: matrix.os == 'ubuntu-22.04' && (matrix.arch == 'arm' || matrix.arch == 'arm64')
+        shell: bash
+        run: |
+          set -e
+          MBEDTLS_VERSION=3.6.2
+          MBEDTLS_DIR="$PWD/.cache/mbedtls-${{ matrix.arch }}"
+          mkdir -p "$MBEDTLS_DIR"
+          cd "$MBEDTLS_DIR"
+
+          if [ "${{ matrix.arch }}" = "arm" ]; then
+            CC=arm-linux-gnueabihf-gcc
+            AR=arm-linux-gnueabihf-ar
+            PREFIX="$PWD/install-armhf"
+            EXTRA_CFLAGS="-march=armv7-a -mfpu=vfp -mfloat-abi=hard -fPIC"
+          else
+            CC=aarch64-linux-gnu-gcc
+            AR=aarch64-linux-gnu-ar
+            PREFIX="$PWD/install-arm64"
+            EXTRA_CFLAGS="-march=armv8-a -fPIC"
+          fi
+
+          curl -fLO "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-${MBEDTLS_VERSION}/mbedtls-${MBEDTLS_VERSION}.tar.bz2"
+          tar -xjf "mbedtls-${MBEDTLS_VERSION}.tar.bz2"
+          cd "mbedtls-${MBEDTLS_VERSION}"
+
+          make -j"$(nproc)" \
+               CC="$CC" AR="$AR" \
+               CFLAGS="$EXTRA_CFLAGS -O2" \
+               USE_SHARED_MBEDTLS_LIBRARY=0 \
+               lib
+
+          mkdir -p "$PREFIX/include/mbedtls" "$PREFIX/include/psa" "$PREFIX/lib"
+          cp -r include/mbedtls/* "$PREFIX/include/mbedtls/"
+          cp -r include/psa/*       "$PREFIX/include/psa/" 2>/dev/null || true
+          cp library/libmbedcrypto.a library/libmbedx509.a library/libmbedtls.a "$PREFIX/lib/"
+
+          echo "MBEDTLS_INC=$PREFIX/include" >> "$GITHUB_ENV"
+          echo "MBEDTLS_LIB=$PREFIX/lib"     >> "$GITHUB_ENV"
+
+
+        
+
+      # ---------------- macOS deps ----------------
+      - name: Install macOS deps (arm64 → brew mbedtls)
+        if: matrix.os == 'macos-15' && matrix.arch == 'arm64'
+        run: brew install mbedtls
+
+      - name: Install macOS deps (x64 → build OpenSSL x86_64 from source)
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          set -e
+          OPENSSL_VERSION=3.0.13
+          OPENSSL_PREFIX=/usr/local/openssl-x64
+
+          sudo mkdir -p "$OPENSSL_PREFIX"
+          sudo chown -R "$USER" "$OPENSSL_PREFIX"
+
+          cd /tmp
+          curl -fLO "https://www.openssl.org/source/openssl-${OPENSSL_VERSION}.tar.gz"
+          tar -xzf "openssl-${OPENSSL_VERSION}.tar.gz"
+          cd "openssl-${OPENSSL_VERSION}"
+
+          ./Configure darwin64-x86_64-cc no-shared --prefix="$OPENSSL_PREFIX"
+          make -j"$(sysctl -n hw.ncpu)"
+          make install_sw
+
+          echo "=== OpenSSL x86_64 installed ==="
+          ls -la "$OPENSSL_PREFIX/lib/"
+          file "$OPENSSL_PREFIX/lib/libssl.a" || true
+
+      # ---------------- Windows deps ----------------
+      - name: Install Windows deps (vcpkg mbedtls)
+        if: matrix.os == 'windows-2022'
+        shell: pwsh
+        run: |
+          vcpkg install mbedtls:x64-windows-static
+          $vcpkgLib = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static\lib"
+          Copy-Item "$vcpkgLib\mbedtls.lib"   "lib\" -Force
+          Copy-Item "$vcpkgLib\mbedcrypto.lib" "lib\" -Force
+          Copy-Item "$vcpkgLib\mbedx509.lib"   "lib\" -Force
+          $vcpkgInc = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static\include"
+          Copy-Item "$vcpkgInc\mbedtls" "lib\inc\" -Recurse -Force
+
+      # ---------------- npm install ----------------
+      # ВАЖНО: без --ignore-scripts! package.json имеет фиктивный "install"
+      # скрипт, чтобы этот пакет НЕ запускал дефолтный node-gyp rebuild,
+      # но socks и другие зависимости собирались штатно.
+      - name: Install npm dependencies
+        run: npm install
+
+      - name: Force install socks@1
+        run: npm install socks@1 --no-save
+
+      # ---------------- Configure ----------------
+      - name: Configure (Unix)
+        if: matrix.os != 'windows-2022'
+        shell: bash
+        run: |
+          if [ "${{ matrix.os }}" = "ubuntu-22.04" ] && [ "${{ matrix.arch }}" = "arm" ]; then
+            export CC=arm-linux-gnueabihf-gcc
+            export CXX=arm-linux-gnueabihf-g++
+            export LINK=arm-linux-gnueabihf-g++
+            npm run configure -- --arch=arm
+          elif [ "${{ matrix.os }}" = "ubuntu-22.04" ] && [ "${{ matrix.arch }}" = "arm64" ]; then
+            export CC=aarch64-linux-gnu-gcc
+            export CXX=aarch64-linux-gnu-g++
+            export LINK=aarch64-linux-gnu-g++
+            npm run configure -- --arch=arm64
+          elif [ "${{ matrix.os }}" = "macos-15" ] && [ "${{ matrix.arch }}" = "x64" ]; then
+            export CFLAGS="-arch x86_64"
+            export CXXFLAGS="-arch x86_64"
+            export LDFLAGS="-arch x86_64"
+            npm run configure -- --arch=x64
+          else
+            npm run configure
+          fi          
+
+      - name: Configure (Windows)
+        if: matrix.os == 'windows-2022'
+        shell: pwsh
+        run: npm run configure
+
+      # ---------------- Sanity: библиотеки на месте ----------------
+      - name: Check prebuilt libraries
+        shell: bash
+        run: |
+          echo "=== lib содержимое ==="
+          find lib -maxdepth 3 -name 'libopcua_*' -type f || true
+          if [ "${{ matrix.os }}" = "ubuntu-22.04" ] && [ "${{ matrix.arch }}" = "arm" ]; then
+            file lib/build/libopcua_linux_arm.a || true
+          fi
+          if [ "${{ matrix.os }}" = "ubuntu-22.04" ] && [ "${{ matrix.arch }}" = "arm64" ]; then
+            file lib/build/libopcua_linux_arm64.a || true
+          fi
+          if [ -n "$MBEDTLS_LIB" ]; then
+            echo "=== MBEDTLS_LIB=$MBEDTLS_LIB ==="
+            ls -la "$MBEDTLS_LIB" || true
+          fi
+
+      # ---------------- Prebuild ----------------
+      - name: Prebuild (Unix)
+        if: matrix.os != 'windows-2022'
+        shell: bash
+        run: |
+          if [ "${{ matrix.os }}" = "ubuntu-22.04" ] && [ "${{ matrix.arch }}" = "arm" ]; then
+            export CC=arm-linux-gnueabihf-gcc
+            export CXX=arm-linux-gnueabihf-g++
+            export LINK=arm-linux-gnueabihf-g++
+            npm run prebuild -- --arch arm --cflags="-march=armv7-a -mfpu=vfp -mfloat-abi=hard"
+          elif [ "${{ matrix.os }}" = "ubuntu-22.04" ] && [ "${{ matrix.arch }}" = "arm64" ]; then
+            export CC=aarch64-linux-gnu-gcc
+            export CXX=aarch64-linux-gnu-g++
+            export LINK=aarch64-linux-gnu-g++
+            npm run prebuild -- --arch arm64
+          elif [ "${{ matrix.os }}" = "macos-15" ] && [ "${{ matrix.arch }}" = "x64" ]; then
+            export CFLAGS="-arch x86_64"
+            export CXXFLAGS="-arch x86_64"
+            export LDFLAGS="-arch x86_64"
+            npm run prebuild -- --arch x64
+          else
+            npm run prebuild -- --arch ${{ matrix.arch }}
+          fi          
+
+      - name: Prebuild (Windows)
+        if: matrix.os == 'windows-2022'
+        shell: pwsh
+        run: npm run prebuild -- --arch x64
+
+      - name: Get package version
+        id: package-version
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+
+      - name: Determine platform (Unix)
+        id: platform-unix
+        if: matrix.os != 'windows-2022'
+        shell: bash
+        run: |
+          if [ "${{ matrix.os }}" = "ubuntu-22.04" ]; then
+            echo "platform=linux" >> $GITHUB_OUTPUT
+          elif [[ "${{ matrix.os }}" == macos-* ]]; then
+            echo "platform=darwin" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Determine platform (Windows)
+        id: platform-win
+        if: matrix.os == 'windows-2022'
+        shell: pwsh
+        run: echo "platform=win32" >> $env:GITHUB_OUTPUT
+
+      - name: Upload to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        with:
+          tag_name: v${{ steps.package-version.outputs.version }}
+          files: prebuilds/**/*.tar.gz
+
+      - name: Debug prebuilds directory
+        shell: bash
+        run: |
+          echo "=== prebuilds tree ==="
+          find prebuilds -type f
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: addon_opcua-${{ matrix.os }}-${{ matrix.arch }}
+          path: prebuilds/**/*.tar.gz
+          if-no-files-found: error
+
+  update-builds-and-publish:
+    needs: build-and-upload
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Debug npm config
+        run: npm config list
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Verify npm authentication
+        run: npm whoami
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Get package version
+        id: package-version
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: List downloaded artifacts
+        run: |
+          echo "=== artifacts/ ==="
+          ls -la artifacts
+          echo "=== recursive ==="
+          find artifacts -maxdepth 3 -type f
+
+      - name: Install jq
+        run: sudo apt-get update && sudo apt-get install -y jq
+
+      - name: Update builds folder
+        shell: bash
+        run: |
+          set -e
+          rm -rf builds
+          mkdir -p builds
+
+          shopt -s nullglob
+          dirs=(artifacts/addon_opcua-*)
+          if [ ${#dirs[@]} -eq 0 ]; then
+            echo "ERROR: no artifacts found in ./artifacts"
+            ls -la artifacts || true
+            exit 1
+          fi
+
+          for artifact_dir in "${dirs[@]}"; do
+            echo "Processing: $artifact_dir"
+            tarball=$(find "$artifact_dir" -name '*.tar.gz' | head -1)
+            if [ -z "$tarball" ]; then
+              echo "No tarball in $artifact_dir, skipping"
+              continue
+            fi
+
+            fname=$(basename "$tarball")
+            key=$(echo "$fname" | sed -E 's/.*-node-v[0-9]+-([^-]+)-([^-]+)\.tar\.gz/\1_\2/')
+            dest="builds/$key"
+            mkdir -p "$dest"
+            tar -xzf "$tarball" -C "$dest"
+
+            # Ищем addon_opcua.node на любой глубине
+            sub=$(find "$dest" -name 'addon_opcua.node' | head -1)
+            if [ -n "$sub" ] && [ "$sub" != "$dest/addon_opcua.node" ]; then
+              mv "$sub" "$dest/addon_opcua.node"
+            fi
+
+            # Убираем пустые промежуточные папки build/Release/
+            rm -rf "$dest/build"
+
+            echo "Placed: $dest/addon_opcua.node"
+          done
+
+          find builds -type f
+
+      - name: Publish to npm
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
