@@ -43,6 +43,7 @@ private:
     Napi::Value CreateSubscription(const Napi::CallbackInfo& info);
     Napi::Value AddMonitoredItems(const Napi::CallbackInfo& info);
     Napi::Value DeleteSubscription(const Napi::CallbackInfo& info);
+    Napi::Value DeleteMonitoredItems(const Napi::CallbackInfo& info);
 
     UA_Client* client;
     std::thread iterateThread;

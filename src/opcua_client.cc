@@ -274,6 +274,7 @@ Napi::Object OPCUAClient::Init(Napi::Env env, Napi::Object exports) {
         InstanceMethod("createSubscription", &OPCUAClient::CreateSubscription),
         InstanceMethod("addMonitoredItems", &OPCUAClient::AddMonitoredItems),
         InstanceMethod("deleteSubscription",  &OPCUAClient::DeleteSubscription),
+        InstanceMethod("unsubscribe", &OPCUAClient::DeleteMonitoredItems),
     });
     constructor = Napi::Persistent(func);
     constructor.SuppressDestruct();
@@ -1186,6 +1187,70 @@ Napi::Value OPCUAClient::DeleteSubscription(const Napi::CallbackInfo& info) {
 
     UA_StatusCode status = UA_Client_Subscriptions_deleteSingle(client, subscriptionId);
     return Napi::Boolean::New(env, status == UA_STATUSCODE_GOOD);
+}
+
+Napi::Value OPCUAClient::DeleteMonitoredItems(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsArray()) {
+        Napi::TypeError::New(env, "Expected (subscriptionId, monitoredItemIds[])").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+
+    UA_UInt32 subscriptionId = info[0].As<Napi::Number>().Uint32Value();
+    Napi::Array ids = info[1].As<Napi::Array>();
+    size_t count = ids.Length();
+
+    if (count == 0) {
+        return Napi::Array::New(env, 0);
+    }
+
+    std::lock_guard<std::recursive_mutex> lock(clientMutex);
+    if (!client || !connected) {
+        Napi::Error::New(env, "Not connected").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+
+    // Готовим batch-запрос
+    UA_DeleteMonitoredItemsRequest req;
+    UA_DeleteMonitoredItemsRequest_init(&req);
+    req.subscriptionId      = subscriptionId;
+    req.monitoredItemIdsSize = count;
+    req.monitoredItemIds     = (UA_UInt32*)UA_Array_new(count, &UA_TYPES[UA_TYPES_UINT32]);
+
+    for (size_t i = 0; i < count; ++i) {
+        req.monitoredItemIds[i] = ids.Get(i).As<Napi::Number>().Uint32Value();
+    }
+
+    UA_DeleteMonitoredItemsResponse resp = UA_Client_MonitoredItems_delete(client, req);
+
+    if (resp.responseHeader.serviceResult != UA_STATUSCODE_GOOD) {
+        UA_StatusCode errCode = resp.responseHeader.serviceResult;
+        UA_DeleteMonitoredItemsRequest_clear(&req);
+        UA_DeleteMonitoredItemsResponse_clear(&resp);
+        char errBuf[128];
+        snprintf(errBuf, sizeof(errBuf), "unsubscribe failed: 0x%08X", errCode);
+        Napi::Error::New(env, errBuf).ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+
+    // Формируем ответ [ { monitoredItemId, statusCode }, ... ]
+    Napi::Array resultArray = Napi::Array::New(env, count);
+    for (size_t i = 0; i < count; ++i) {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("monitoredItemId", Napi::Number::New(env, req.monitoredItemIds[i]));
+        if (i < resp.resultsSize) {
+            obj.Set("statusCode", Napi::Number::New(env, resp.results[i]));
+        } else {
+            obj.Set("statusCode", Napi::Number::New(env, UA_STATUSCODE_BADUNEXPECTEDERROR));
+        }
+        resultArray.Set(i, obj);
+    }
+
+    // Чистим до выхода — req.monitoredItemIds и resp.results освобождаются здесь
+    UA_DeleteMonitoredItemsRequest_clear(&req);
+    UA_DeleteMonitoredItemsResponse_clear(&resp);
+
+    return resultArray;
 }
 
 // ==================== НОВЫЙ МЕТОД: READ HISTORY (УПРОЩЁННЫЙ) ====================
