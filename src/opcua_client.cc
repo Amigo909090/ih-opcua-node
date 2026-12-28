@@ -48,7 +48,7 @@ static UA_ByteString loadFileToByteString(const std::string& path) {
 }
 
 // Callback для подписок
-static void DataChangeCallback(UA_Client *client, UA_UInt32 subId, void *subContext,
+/*static void DataChangeCallback(UA_Client *client, UA_UInt32 subId, void *subContext,
                                UA_UInt32 monId, void *monContext, UA_DataValue *value) {
     printf("[DEBUG] DataChangeCallback fired! monId: %u\n", monId);
     OPCUAClient* opcClient = static_cast<OPCUAClient*>(subContext);
@@ -79,6 +79,122 @@ static void DataChangeCallback(UA_Client *client, UA_UInt32 subId, void *subCont
             Napi::Object obj = Napi::Object::New(env);
             obj.Set("monitoredItemId", Napi::Number::New(env, monId));
             obj.Set("value", Napi::Number::New(env, val));
+            jsCallback.Call({Napi::String::New(env, "data"), obj});
+        });
+    }
+}*/
+
+static void DataChangeCallback(UA_Client *client, UA_UInt32 subId, void *subContext,
+                               UA_UInt32 monId, void *monContext, UA_DataValue *value) {
+    OPCUAClient* opcClient = static_cast<OPCUAClient*>(subContext);
+    if (!opcClient) return;
+
+    Napi::ThreadSafeFunction tsfn = opcClient->GetTSFN();
+
+    int64_t tsMs = 0;
+    if (value) {
+        if (value->hasSourceTimestamp) {
+            tsMs = UA_DateTime_toUnixTime(value->sourceTimestamp) * 1000;
+        } else if (value->hasServerTimestamp) {
+            tsMs = UA_DateTime_toUnixTime(value->serverTimestamp) * 1000;
+        }
+    }
+
+    uint32_t statusCode = (value && value->hasStatus)
+        ? static_cast<uint32_t>(value->status)
+        : 0;
+    uint32_t quality  = statusCode;
+    uint32_t chstatus = statusCode;
+
+    if (!value || !value->hasValue || UA_Variant_isEmpty(&value->value)) {
+        tsfn.NonBlockingCall([monId, tsMs, quality, chstatus](Napi::Env env, Napi::Function jsCallback) {
+            Napi::Object obj = Napi::Object::New(env);
+            obj.Set("monitoredItemId", Napi::Number::New(env, monId));
+            obj.Set("value",   env.Null());
+            obj.Set("ts",      Napi::Number::New(env, static_cast<double>(tsMs)));
+            obj.Set("quality", Napi::Number::New(env, quality));
+            obj.Set("chstatus",Napi::Number::New(env, chstatus));
+            jsCallback.Call({Napi::String::New(env, "data"), obj});
+        });
+        return;
+    }
+
+    if (UA_Variant_hasScalarType(&value->value, &UA_TYPES[UA_TYPES_BOOLEAN])) {
+        bool val = *(UA_Boolean*)value->value.data;
+        tsfn.NonBlockingCall([monId, val, tsMs, quality, chstatus](Napi::Env env, Napi::Function jsCallback) {
+            Napi::Object obj = Napi::Object::New(env);
+            obj.Set("monitoredItemId", Napi::Number::New(env, monId));
+            obj.Set("value",    Napi::Boolean::New(env, val));
+            obj.Set("ts",       Napi::Number::New(env, static_cast<double>(tsMs)));
+            obj.Set("quality",  Napi::Number::New(env, quality));
+            obj.Set("chstatus", Napi::Number::New(env, chstatus));
+            jsCallback.Call({Napi::String::New(env, "data"), obj});
+        });
+    } else if (UA_Variant_hasScalarType(&value->value, &UA_TYPES[UA_TYPES_DOUBLE])) {
+        double val = *(UA_Double*)value->value.data;
+        tsfn.NonBlockingCall([monId, val, tsMs, quality, chstatus](Napi::Env env, Napi::Function jsCallback) {
+            Napi::Object obj = Napi::Object::New(env);
+            obj.Set("monitoredItemId", Napi::Number::New(env, monId));
+            obj.Set("value",    Napi::Number::New(env, val));
+            obj.Set("ts",       Napi::Number::New(env, static_cast<double>(tsMs)));
+            obj.Set("quality",  Napi::Number::New(env, quality));
+            obj.Set("chstatus", Napi::Number::New(env, chstatus));
+            jsCallback.Call({Napi::String::New(env, "data"), obj});
+        });
+    } else if (UA_Variant_hasScalarType(&value->value, &UA_TYPES[UA_TYPES_FLOAT])) {
+        double val = (double)*(UA_Float*)value->value.data;
+        tsfn.NonBlockingCall([monId, val, tsMs, quality, chstatus](Napi::Env env, Napi::Function jsCallback) {
+            Napi::Object obj = Napi::Object::New(env);
+            obj.Set("monitoredItemId", Napi::Number::New(env, monId));
+            obj.Set("value",    Napi::Number::New(env, val));
+            obj.Set("ts",       Napi::Number::New(env, static_cast<double>(tsMs)));
+            obj.Set("quality",  Napi::Number::New(env, quality));
+            obj.Set("chstatus", Napi::Number::New(env, chstatus));
+            jsCallback.Call({Napi::String::New(env, "data"), obj});
+        });
+    } else if (UA_Variant_hasScalarType(&value->value, &UA_TYPES[UA_TYPES_INT32])) {
+        int32_t val = *(UA_Int32*)value->value.data;
+        tsfn.NonBlockingCall([monId, val, tsMs, quality, chstatus](Napi::Env env, Napi::Function jsCallback) {
+            Napi::Object obj = Napi::Object::New(env);
+            obj.Set("monitoredItemId", Napi::Number::New(env, monId));
+            obj.Set("value",    Napi::Number::New(env, val));
+            obj.Set("ts",       Napi::Number::New(env, static_cast<double>(tsMs)));
+            obj.Set("quality",  Napi::Number::New(env, quality));
+            obj.Set("chstatus", Napi::Number::New(env, chstatus));
+            jsCallback.Call({Napi::String::New(env, "data"), obj});
+        });
+    } else if (UA_Variant_hasScalarType(&value->value, &UA_TYPES[UA_TYPES_INT64])) {
+        int64_t val = *(UA_Int64*)value->value.data;
+        tsfn.NonBlockingCall([monId, val, tsMs, quality, chstatus](Napi::Env env, Napi::Function jsCallback) {
+            Napi::Object obj = Napi::Object::New(env);
+            obj.Set("monitoredItemId", Napi::Number::New(env, monId));
+            obj.Set("value",    Napi::Number::New(env, (double)val));
+            obj.Set("ts",       Napi::Number::New(env, static_cast<double>(tsMs)));
+            obj.Set("quality",  Napi::Number::New(env, quality));
+            obj.Set("chstatus", Napi::Number::New(env, chstatus));
+            jsCallback.Call({Napi::String::New(env, "data"), obj});
+        });
+    } else if (UA_Variant_hasScalarType(&value->value, &UA_TYPES[UA_TYPES_STRING])) {
+        UA_String* s = (UA_String*)value->value.data;
+        std::string str((char*)s->data, s->length);
+        tsfn.NonBlockingCall([monId, str, tsMs, quality, chstatus](Napi::Env env, Napi::Function jsCallback) {
+            Napi::Object obj = Napi::Object::New(env);
+            obj.Set("monitoredItemId", Napi::Number::New(env, monId));
+            obj.Set("value",    Napi::String::New(env, str));
+            obj.Set("ts",       Napi::Number::New(env, static_cast<double>(tsMs)));
+            obj.Set("quality",  Napi::Number::New(env, quality));
+            obj.Set("chstatus", Napi::Number::New(env, chstatus));
+            jsCallback.Call({Napi::String::New(env, "data"), obj});
+        });
+    } else {
+        // Неподдерживаемый тип — шлём null, чтобы качество/ts всё равно дошли
+        tsfn.NonBlockingCall([monId, tsMs, quality, chstatus](Napi::Env env, Napi::Function jsCallback) {
+            Napi::Object obj = Napi::Object::New(env);
+            obj.Set("monitoredItemId", Napi::Number::New(env, monId));
+            obj.Set("value",    env.Null());
+            obj.Set("ts",       Napi::Number::New(env, static_cast<double>(tsMs)));
+            obj.Set("quality",  Napi::Number::New(env, quality));
+            obj.Set("chstatus", Napi::Number::New(env, chstatus));
             jsCallback.Call({Napi::String::New(env, "data"), obj});
         });
     }
@@ -154,7 +270,10 @@ Napi::Object OPCUAClient::Init(Napi::Env env, Napi::Object exports) {
         InstanceMethod("browseRecursive", &OPCUAClient::BrowseRecursive),
         InstanceMethod("subscribe", &OPCUAClient::Subscribe),
         InstanceMethod("readHistory", &OPCUAClient::ReadHistory),
-        InstanceMethod("getStatus", &OPCUAClient::GetStatus)
+        InstanceMethod("getStatus", &OPCUAClient::GetStatus),
+        InstanceMethod("createSubscription", &OPCUAClient::CreateSubscription),
+        InstanceMethod("addMonitoredItems", &OPCUAClient::AddMonitoredItems),
+        InstanceMethod("deleteSubscription",  &OPCUAClient::DeleteSubscription),
     });
     constructor = Napi::Persistent(func);
     constructor.SuppressDestruct();
@@ -958,6 +1077,115 @@ Napi::Value OPCUAClient::Subscribe(const Napi::CallbackInfo& info) {
     printf("[DEBUG] Server limits: MaxVarsPerSub=%u, MaxVarsPerGroup=%u\n", maxVarsPerSub, maxVarsPerGroup);
 
     return Napi::Number::New(env, monResponse.monitoredItemId);
+}
+
+Napi::Value OPCUAClient::CreateSubscription(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsObject()) {
+        Napi::TypeError::New(env, "Expected options object").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    Napi::Object opts = info[0].As<Napi::Object>();
+
+    UA_CreateSubscriptionRequest request = UA_CreateSubscriptionRequest_default();
+    if (opts.Has("publishingInterval") && opts.Get("publishingInterval").IsNumber())
+        request.requestedPublishingInterval = opts.Get("publishingInterval").As<Napi::Number>().DoubleValue();
+    if (opts.Has("lifetimeCount") && opts.Get("lifetimeCount").IsNumber())
+        request.requestedLifetimeCount = opts.Get("lifetimeCount").As<Napi::Number>().Uint32Value();
+    if (opts.Has("maxKeepAliveCount") && opts.Get("maxKeepAliveCount").IsNumber())
+        request.requestedMaxKeepAliveCount = opts.Get("maxKeepAliveCount").As<Napi::Number>().Uint32Value();
+    if (opts.Has("maxNotificationsPerPublish") && opts.Get("maxNotificationsPerPublish").IsNumber())
+        request.maxNotificationsPerPublish = opts.Get("maxNotificationsPerPublish").As<Napi::Number>().Uint32Value();
+    if (opts.Has("priority") && opts.Get("priority").IsNumber())
+        request.priority = (UA_Byte)opts.Get("priority").As<Napi::Number>().Uint32Value();
+
+    std::lock_guard<std::recursive_mutex> lock(clientMutex);
+    if (!client || !connected) {
+        Napi::Error::New(env, "Not connected").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+
+    UA_CreateSubscriptionResponse response = UA_Client_Subscriptions_create(
+        client, request, this, nullptr, nullptr);
+
+    if (response.responseHeader.serviceResult != UA_STATUSCODE_GOOD) {
+        char errBuf[128];
+        snprintf(errBuf, sizeof(errBuf), "Failed to create subscription: 0x%08X",
+                 response.responseHeader.serviceResult);
+        Napi::Error::New(env, errBuf).ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+
+    return Napi::Number::New(env, response.subscriptionId);
+}
+
+Napi::Value OPCUAClient::AddMonitoredItems(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsArray()) {
+        Napi::TypeError::New(env, "Expected (subscriptionId, items[])").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+
+    UA_UInt32 subscriptionId = info[0].As<Napi::Number>().Uint32Value();
+    Napi::Array items = info[1].As<Napi::Array>();
+    size_t itemCount = items.Length();
+
+    std::lock_guard<std::recursive_mutex> lock(clientMutex);
+    if (!client || !connected) {
+        Napi::Error::New(env, "Not connected").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+
+    Napi::Array resultArray = Napi::Array::New(env, itemCount);
+
+    for (size_t i = 0; i < itemCount; ++i) {
+        Napi::Object it = items.Get(i).As<Napi::Object>();
+        std::string nodeIdStr = it.Get("nodeId").As<Napi::String>().Utf8Value();
+        UA_NodeId nodeId = StringToNodeId(nodeIdStr);
+
+        UA_MonitoredItemCreateRequest monReq = UA_MonitoredItemCreateRequest_default(nodeId);
+
+        if (it.Has("samplingInterval") && it.Get("samplingInterval").IsNumber())
+            monReq.requestedParameters.samplingInterval =
+                it.Get("samplingInterval").As<Napi::Number>().DoubleValue();
+        if (it.Has("queueSize") && it.Get("queueSize").IsNumber())
+            monReq.requestedParameters.queueSize =
+                it.Get("queueSize").As<Napi::Number>().Uint32Value();
+        if (it.Has("discardOldest") && it.Get("discardOldest").IsBoolean())
+            monReq.requestedParameters.discardOldest =
+                it.Get("discardOldest").As<Napi::Boolean>().Value();
+
+        UA_MonitoredItemCreateResult monResp = UA_Client_MonitoredItems_createDataChange(
+            client, subscriptionId, UA_TIMESTAMPSTORETURN_BOTH,
+            monReq, this, DataChangeCallback, nullptr);
+
+        Napi::Object resObj = Napi::Object::New(env);
+        resObj.Set("nodeId",          Napi::String::New(env, nodeIdStr));
+        resObj.Set("monitoredItemId", Napi::Number::New(env, monResp.monitoredItemId));
+        resObj.Set("statusCode",      Napi::Number::New(env, monResp.statusCode));
+        resultArray.Set(i, resObj);
+
+        UA_MonitoredItemCreateRequest_clear(&monReq);
+    }
+
+    return resultArray;
+}
+
+Napi::Value OPCUAClient::DeleteSubscription(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsNumber()) {
+        Napi::TypeError::New(env, "Expected subscriptionId").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    UA_UInt32 subscriptionId = info[0].As<Napi::Number>().Uint32Value();
+
+    std::lock_guard<std::recursive_mutex> lock(clientMutex);
+    if (!client || !connected) {
+        return Napi::Boolean::New(env, false);
+    }
+
+    UA_StatusCode status = UA_Client_Subscriptions_deleteSingle(client, subscriptionId);
+    return Napi::Boolean::New(env, status == UA_STATUSCODE_GOOD);
 }
 
 // ==================== НОВЫЙ МЕТОД: READ HISTORY (УПРОЩЁННЫЙ) ====================
