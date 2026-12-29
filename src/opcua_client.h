@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <chrono>
 
 class OPCUAClient : public Napi::ObjectWrap<OPCUAClient> {
 public:
@@ -63,6 +64,20 @@ private:
     void JSToVariant(Napi::Env env, Napi::Value val, UA_Variant& outVariant);
     void JSDataTypeToUAType(const std::string& typeStr, UA_Variant& outVariant);
     void BrowseNodeRecursive(Napi::Env env, UA_NodeId nodeId, Napi::Array& resultArray, int depth, int maxDepth);
+
+    std::string connectionUrl;
+    std::string connectionUsername;
+    std::string connectionPassword;
+    bool connectionUseUsername = false;
+    std::atomic<bool> shouldReconnect{false};
+    std::atomic<bool> isReconnecting{false};
+    std::atomic<bool> autoReconnectEnabled{true};
+    std::atomic<int> reconnectAttempts{0};
+    std::atomic<int64_t> lastReconnectAttempt{0};
+    int reconnectDelayMs = 5000;
+
+    static void OnClientStateChange(UA_Client* client, UA_ClientState state);
+    void TryReconnect();
 };
 
 #endif // OPCUA_CLIENT_H

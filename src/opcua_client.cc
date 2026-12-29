@@ -48,42 +48,6 @@ static UA_ByteString loadFileToByteString(const std::string& path) {
 }
 
 // Callback для подписок
-/*static void DataChangeCallback(UA_Client *client, UA_UInt32 subId, void *subContext,
-                               UA_UInt32 monId, void *monContext, UA_DataValue *value) {
-    printf("[DEBUG] DataChangeCallback fired! monId: %u\n", monId);
-    OPCUAClient* opcClient = static_cast<OPCUAClient*>(subContext);
-    if (!opcClient || !value || !value->hasValue) return;
-
-    Napi::ThreadSafeFunction tsfn = opcClient->GetTSFN();
-    Napi::Value jsValue;
-
-    if (UA_Variant_hasScalarType(&value->value, &UA_TYPES[UA_TYPES_BOOLEAN])) {
-        bool val = *(UA_Boolean*)value->value.data;
-        tsfn.NonBlockingCall([monId, val](Napi::Env env, Napi::Function jsCallback) {
-            Napi::Object obj = Napi::Object::New(env);
-            obj.Set("monitoredItemId", Napi::Number::New(env, monId));
-            obj.Set("value", Napi::Boolean::New(env, val));
-            jsCallback.Call({Napi::String::New(env, "data"), obj});
-        });
-    } else if (UA_Variant_hasScalarType(&value->value, &UA_TYPES[UA_TYPES_DOUBLE])) {
-        double val = *(UA_Double*)value->value.data;
-        tsfn.NonBlockingCall([monId, val](Napi::Env env, Napi::Function jsCallback) {
-            Napi::Object obj = Napi::Object::New(env);
-            obj.Set("monitoredItemId", Napi::Number::New(env, monId));
-            obj.Set("value", Napi::Number::New(env, val));
-            jsCallback.Call({Napi::String::New(env, "data"), obj});
-        });
-    } else if (UA_Variant_hasScalarType(&value->value, &UA_TYPES[UA_TYPES_INT32])) {
-        int32_t val = *(UA_Int32*)value->value.data;
-        tsfn.NonBlockingCall([monId, val](Napi::Env env, Napi::Function jsCallback) {
-            Napi::Object obj = Napi::Object::New(env);
-            obj.Set("monitoredItemId", Napi::Number::New(env, monId));
-            obj.Set("value", Napi::Number::New(env, val));
-            jsCallback.Call({Napi::String::New(env, "data"), obj});
-        });
-    }
-}*/
-
 static void DataChangeCallback(UA_Client *client, UA_UInt32 subId, void *subContext,
                                UA_UInt32 monId, void *monContext, UA_DataValue *value) {
     OPCUAClient* opcClient = static_cast<OPCUAClient*>(subContext);
@@ -444,6 +408,18 @@ Napi::Value OPCUAClient::Connect(const Napi::CallbackInfo& info) {
     UA_ClientConfig* config = UA_Client_getConfig(client);
     UA_ClientConfig_setDefault(config);
 
+    connectionUrl = url;
+    connectionUsername = username;
+    connectionPassword = password;
+    connectionUseUsername = !username.empty() && !password.empty();
+    shouldReconnect = false;
+    isReconnecting = false;
+    reconnectAttempts = 0;
+    lastReconnectAttempt = 0;
+
+    config->stateCallback = &OPCUAClient::OnClientStateChange;
+    config->clientContext = this;
+
     UA_ByteString finalServerCert = UA_BYTESTRING_NULL;
     if (!serverCertPath.empty()) {
         finalServerCert = loadFileToByteString(serverCertPath);
@@ -626,9 +602,101 @@ Napi::Value OPCUAClient::Connect(const Napi::CallbackInfo& info) {
     return Napi::Boolean::New(env, true);
 }
 
+// =====================================================================
+// Автоматическое переподключение
+// =====================================================================
+void OPCUAClient::OnClientStateChange(UA_Client* client, UA_ClientState state) {
+    UA_ClientConfig* config = UA_Client_getConfig(client);
+    if (!config || !config->clientContext) return;
+    OPCUAClient* self = static_cast<OPCUAClient*>(config->clientContext);
+
+    const char* stateStr = "?";
+    switch (state) {
+        case UA_CLIENTSTATE_DISCONNECTED:         stateStr = "DISCONNECTED"; break;
+        case UA_CLIENTSTATE_WAITING_FOR_ACK:      stateStr = "WAITING_FOR_ACK"; break;
+        case UA_CLIENTSTATE_CONNECTED:            stateStr = "CONNECTED"; break;
+        case UA_CLIENTSTATE_SECURECHANNEL:        stateStr = "SECURECHANNEL"; break;
+        case UA_CLIENTSTATE_SESSION:              stateStr = "SESSION"; break;
+        case UA_CLIENTSTATE_SESSION_RENEWED:      stateStr = "SESSION_RENEWED"; break;
+        case UA_CLIENTSTATE_SESSION_DISCONNECTED: stateStr = "SESSION_DISCONNECTED"; break;
+        default: break;
+    }
+    printf("[DEBUG] Client state: %s (%d)\n", stateStr, (int)state);
+
+    if (state == UA_CLIENTSTATE_DISCONNECTED) {
+        if (self->autoReconnectEnabled && !self->isReconnecting) {
+            self->shouldReconnect = true;
+            self->connected = false;
+            printf("[DEBUG] Disconnected — reconnect scheduled\n");
+        }
+        self->tsfn.NonBlockingCall([](Napi::Env env, Napi::Function jsCallback) {
+            Napi::Object eventObj = Napi::Object::New(env);
+            eventObj.Set("event", Napi::String::New(env, "closed"));
+            jsCallback.Call({Napi::String::New(env, "conn"), eventObj});
+        });
+    }
+}
+
+void OPCUAClient::TryReconnect() {
+    if (isReconnecting) return;
+    isReconnecting = true;
+    shouldReconnect = false;
+
+    // Rate limit (не чаще раза в reconnectDelayMs)
+    auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    int64_t elapsed = now - lastReconnectAttempt.load();
+    if (elapsed < reconnectDelayMs) {
+        shouldReconnect = true;
+        isReconnecting = false;
+        return;
+    }
+    lastReconnectAttempt = now;
+    reconnectAttempts++;
+
+    printf("[DEBUG] Reconnect attempt #%d\n", reconnectAttempts.load());
+
+    if (!client) {
+        isReconnecting = false;
+        return;
+    }
+
+    // Аккуратно закрываем старую сессию
+    UA_Client_disconnect(client);
+
+    // Пытаемся переподключиться
+    UA_StatusCode status;
+    if (connectionUseUsername) {
+        status = UA_Client_connectUsername(client, connectionUrl.c_str(),
+                                          connectionUsername.c_str(),
+                                          connectionPassword.c_str());
+    } else {
+        status = UA_Client_connect(client, connectionUrl.c_str());
+    }
+
+    if (status == UA_STATUSCODE_GOOD) {
+        printf("[DEBUG] Reconnected OK (after %d attempts)\n", reconnectAttempts.load());
+        reconnectAttempts = 0;
+        connected = true;
+
+        // Уведомляем JS: подписки нужно пересоздать
+        tsfn.NonBlockingCall([](Napi::Env env, Napi::Function jsCallback) {
+            Napi::Object eventObj = Napi::Object::New(env);
+            eventObj.Set("event", Napi::String::New(env, "reconnected"));
+            jsCallback.Call({Napi::String::New(env, "conn"), eventObj});
+        });
+    } else {
+        printf("[DEBUG] Reconnect failed: 0x%08X (will retry)\n", status);
+        connected = false;
+        shouldReconnect = true;
+    }
+
+    isReconnecting = false;
+}
 
 Napi::Value OPCUAClient::Disconnect(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
+    autoReconnectEnabled = false;
     StopIterate();
     std::lock_guard<std::recursive_mutex> lock(clientMutex);
     if (client) {
@@ -647,6 +715,13 @@ void OPCUAClient::StartIterate() {
         while (running) {
             {
                 std::lock_guard<std::recursive_mutex> lock(clientMutex);
+
+                // Проверяем необходимость переподключения
+                if (client && autoReconnectEnabled && shouldReconnect && !isReconnecting) {
+                    TryReconnect();
+                }
+
+                // Обычная итерация
                 if (client && connected) {
                     UA_Client_run_iterate(client, 100);
                 }
