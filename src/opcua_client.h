@@ -76,7 +76,10 @@ private:
     std::atomic<int64_t> lastReconnectAttempt{0};
     int reconnectDelayMs = 5000;
 
-    static void OnClientStateChange(UA_Client* client, UA_ClientState state);
+    static void OnClientStateChange(UA_Client* client,
+                                UA_SecureChannelState channelState,
+                                UA_SessionState sessionState,
+                                UA_StatusCode connectStatus);
     void TryReconnect();
 };
 

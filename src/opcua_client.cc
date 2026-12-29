@@ -605,30 +605,31 @@ Napi::Value OPCUAClient::Connect(const Napi::CallbackInfo& info) {
 // =====================================================================
 // Автоматическое переподключение
 // =====================================================================
-void OPCUAClient::OnClientStateChange(UA_Client* client, UA_ClientState state) {
+void OPCUAClient::OnClientStateChange(UA_Client* client,
+                                      UA_SecureChannelState channelState,
+                                      UA_SessionState sessionState,
+                                      UA_StatusCode connectStatus) {
     UA_ClientConfig* config = UA_Client_getConfig(client);
     if (!config || !config->clientContext) return;
     OPCUAClient* self = static_cast<OPCUAClient*>(config->clientContext);
 
-    const char* stateStr = "?";
-    switch (state) {
-        case UA_CLIENTSTATE_DISCONNECTED:         stateStr = "DISCONNECTED"; break;
-        case UA_CLIENTSTATE_WAITING_FOR_ACK:      stateStr = "WAITING_FOR_ACK"; break;
-        case UA_CLIENTSTATE_CONNECTED:            stateStr = "CONNECTED"; break;
-        case UA_CLIENTSTATE_SECURECHANNEL:        stateStr = "SECURECHANNEL"; break;
-        case UA_CLIENTSTATE_SESSION:              stateStr = "SESSION"; break;
-        case UA_CLIENTSTATE_SESSION_RENEWED:      stateStr = "SESSION_RENEWED"; break;
-        case UA_CLIENTSTATE_SESSION_DISCONNECTED: stateStr = "SESSION_DISCONNECTED"; break;
-        default: break;
-    }
-    printf("[DEBUG] Client state: %s (%d)\n", stateStr, (int)state);
+    printf("[DEBUG] Client state: channel=%d, session=%d, connectStatus=0x%08X\n",
+           (int)channelState, (int)sessionState, connectStatus);
 
-    if (state == UA_CLIENTSTATE_DISCONNECTED) {
+    // Считаем соединение потерянным, если SecureChannel закрыт
+    // (или сессия закрыта) — этого достаточно для запуска переподключения.
+    bool disconnected =
+        (channelState == UA_SECURECHANNELSTATE_CLOSED) ||
+        (sessionState == UA_SESSIONSTATE_CLOSED);
+
+    if (disconnected) {
         if (self->autoReconnectEnabled && !self->isReconnecting) {
             self->shouldReconnect = true;
             self->connected = false;
             printf("[DEBUG] Disconnected — reconnect scheduled\n");
         }
+
+        // Уведомляем JS, чтобы выставить Connection Status = 0
         self->tsfn.NonBlockingCall([](Napi::Env env, Napi::Function jsCallback) {
             Napi::Object eventObj = Napi::Object::New(env);
             eventObj.Set("event", Napi::String::New(env, "closed"));
