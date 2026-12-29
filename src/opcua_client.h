@@ -74,12 +74,13 @@ private:
     std::atomic<bool> autoReconnectEnabled{true};
     std::atomic<int> reconnectAttempts{0};
     std::atomic<int64_t> lastReconnectAttempt{0};
+    std::atomic<bool> disconnectEventSent{false};
     int reconnectDelayMs = 5000;
 
     static void OnClientStateChange(UA_Client* client,
-                                UA_SecureChannelState channelState,
-                                UA_SessionState sessionState,
-                                UA_StatusCode connectStatus);
+                                    UA_SecureChannelState channelState,
+                                    UA_SessionState sessionState,
+                                    UA_StatusCode connectStatus);
     void TryReconnect();
 };
 
