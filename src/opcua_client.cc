@@ -47,6 +47,11 @@ static UA_ByteString loadFileToByteString(const std::string& path) {
     return bs;
 }
 
+static int64_t steady_clock_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 // Callback для подписок
 static void DataChangeCallback(UA_Client *client, UA_UInt32 subId, void *subContext,
                                UA_UInt32 monId, void *monContext, UA_DataValue *value) {
@@ -416,6 +421,11 @@ Napi::Value OPCUAClient::Connect(const Napi::CallbackInfo& info) {
     isReconnecting = false;
     reconnectAttempts = 0;
     lastReconnectAttempt = 0;
+    disconnectEventSent = false;
+    autoReconnectEnabled = true;
+
+    // Короче timeout — быстрее reconnect при мёртвом сервере
+    config->timeout = 2000;
 
     config->stateCallback = &OPCUAClient::OnClientStateChange;
     config->clientContext = this;
@@ -613,59 +623,75 @@ void OPCUAClient::OnClientStateChange(UA_Client* client,
     if (!config || !config->clientContext) return;
     OPCUAClient* self = static_cast<OPCUAClient*>(config->clientContext);
 
-    printf("[DEBUG] Client state: channel=%d, session=%d, connectStatus=0x%08X\n",
-           (int)channelState, (int)sessionState, connectStatus);
+    bool isConnected = (channelState == UA_SECURECHANNELSTATE_OPEN &&
+                        sessionState == UA_SESSIONSTATE_ACTIVATED);
 
-    // Считаем соединение потерянным, если SecureChannel закрыт
-    // (или сессия закрыта) — этого достаточно для запуска переподключения.
-    bool disconnected =
-        (channelState == UA_SECURECHANNELSTATE_CLOSED) ||
-        (sessionState == UA_SESSIONSTATE_CLOSED);
+    printf("[DEBUG] StateChange: ch=%d, se=%d, status=0x%08X, was_connected=%d\n",
+           (int)channelState, (int)sessionState, connectStatus, (int)self->connected);
 
-    if (disconnected) {
+    if (self->connected && !isConnected) {
+        // Были подключены, теперь нет → разрыв
+        self->connected = false;
         if (self->autoReconnectEnabled && !self->isReconnecting) {
             self->shouldReconnect = true;
-            self->connected = false;
-            printf("[DEBUG] Disconnected — reconnect scheduled\n");
+            printf("[DEBUG] StateChange: disconnect detected — reconnect scheduled\n");
         }
-
-        // Уведомляем JS, чтобы выставить Connection Status = 0
-        self->tsfn.NonBlockingCall([](Napi::Env env, Napi::Function jsCallback) {
-            Napi::Object eventObj = Napi::Object::New(env);
-            eventObj.Set("event", Napi::String::New(env, "closed"));
-            jsCallback.Call({Napi::String::New(env, "conn"), eventObj});
-        });
+        // Отправить 'closed' в JS один раз
+        if (!self->disconnectEventSent.exchange(true)) {
+            self->tsfn.NonBlockingCall([](Napi::Env env, Napi::Function jsCallback) {
+                Napi::Object eventObj = Napi::Object::New(env);
+                eventObj.Set("event", Napi::String::New(env, "closed"));
+                jsCallback.Call({Napi::String::New(env, "conn"), eventObj});
+            });
+        }
     }
 }
 
 void OPCUAClient::TryReconnect() {
     if (isReconnecting) return;
-    isReconnecting = true;
-    shouldReconnect = false;
 
-    // Rate limit (не чаще раза в reconnectDelayMs)
-    auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
+    int64_t now = steady_clock_ms();
     int64_t elapsed = now - lastReconnectAttempt.load();
     if (elapsed < reconnectDelayMs) {
+        // Ещё рано — вернёмся позже
         shouldReconnect = true;
-        isReconnecting = false;
         return;
     }
-    lastReconnectAttempt = now;
-    reconnectAttempts++;
 
-    printf("[DEBUG] Reconnect attempt #%d\n", reconnectAttempts.load());
+    isReconnecting = true;
+    shouldReconnect = false;
+    lastReconnectAttempt = now;
+    int attempt = ++reconnectAttempts;
+
+    printf("[DEBUG] TryReconnect: attempt #%d (elapsed since last: %lld ms)\n",
+           attempt, (long long)elapsed);
 
     if (!client) {
+        printf("[DEBUG] TryReconnect: client == nullptr, abort\n");
         isReconnecting = false;
         return;
     }
 
-    // Аккуратно закрываем старую сессию
-    UA_Client_disconnect(client);
+    // 1. Диагностика состояния ДО
+    UA_SecureChannelState chBefore;
+    UA_SessionState seBefore;
+    UA_StatusCode stBefore;
+    UA_Client_getState(client, &chBefore, &seBefore, &stBefore);
+    printf("[DEBUG] TryReconnect: state before disconnect: ch=%d, se=%d, status=0x%08X\n",
+           (int)chBefore, (int)seBefore, stBefore);
 
-    // Пытаемся переподключиться
+    // 2. Аккуратно закрыть старое соединение
+    //    UA_Client_disconnect на мёртвом сервере может блокироваться до config->timeout.
+    //    Мы уже поставили timeout=2000, так что блок ограничен ~2 сек.
+    UA_StatusCode discStatus = UA_Client_disconnect(client);
+    printf("[DEBUG] TryReconnect: UA_Client_disconnect returned 0x%08X\n", discStatus);
+
+    // 3. Диагностика ПОСЛЕ disconnect
+    UA_Client_getState(client, &chBefore, &seBefore, &stBefore);
+    printf("[DEBUG] TryReconnect: state after disconnect: ch=%d, se=%d, status=0x%08X\n",
+           (int)chBefore, (int)seBefore, stBefore);
+
+    // 4. Переподключение
     UA_StatusCode status;
     if (connectionUseUsername) {
         status = UA_Client_connectUsername(client, connectionUrl.c_str(),
@@ -675,19 +701,23 @@ void OPCUAClient::TryReconnect() {
         status = UA_Client_connect(client, connectionUrl.c_str());
     }
 
+    printf("[DEBUG] TryReconnect: UA_Client_connect returned 0x%08X\n", status);
+
     if (status == UA_STATUSCODE_GOOD) {
-        printf("[DEBUG] Reconnected OK (after %d attempts)\n", reconnectAttempts.load());
+        printf("[DEBUG] TryReconnect: SUCCESS after %d attempt(s)\n", attempt);
         reconnectAttempts = 0;
         connected = true;
+        shouldReconnect = false;
+        disconnectEventSent = false;
 
-        // Уведомляем JS: подписки нужно пересоздать
         tsfn.NonBlockingCall([](Napi::Env env, Napi::Function jsCallback) {
             Napi::Object eventObj = Napi::Object::New(env);
             eventObj.Set("event", Napi::String::New(env, "reconnected"));
             jsCallback.Call({Napi::String::New(env, "conn"), eventObj});
         });
     } else {
-        printf("[DEBUG] Reconnect failed: 0x%08X (will retry)\n", status);
+        printf("[DEBUG] TryReconnect: FAILED (0x%08X), will retry in ~%d ms\n",
+               status, reconnectDelayMs);
         connected = false;
         shouldReconnect = true;
     }
@@ -717,17 +747,47 @@ void OPCUAClient::StartIterate() {
             {
                 std::lock_guard<std::recursive_mutex> lock(clientMutex);
 
-                // Проверяем необходимость переподключения
-                if (client && autoReconnectEnabled && shouldReconnect && !isReconnecting) {
-                    TryReconnect();
+                if (!client) {
+                    // клиент удалён через Disconnect() — выходим
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                    continue;
                 }
 
-                // Обычная итерация
-                if (client && connected) {
+                // Если запланирован реконнект — пробуем
+                if (autoReconnectEnabled && shouldReconnect && !isReconnecting) {
+                    TryReconnect();
+                } else if (connected) {
+                    // Нормальная итерация
                     UA_Client_run_iterate(client, 100);
+
+                    // Polling: не полагаемся только на stateCallback
+                    UA_SecureChannelState chState;
+                    UA_SessionState seState;
+                    UA_StatusCode connectStatus;
+                    UA_Client_getState(client, &chState, &seState, &connectStatus);
+
+                    bool isConnected = (chState == UA_SECURECHANNELSTATE_OPEN &&
+                                        seState == UA_SESSIONSTATE_ACTIVATED);
+
+                    if (!isConnected) {
+                        printf("[DEBUG] Poll: disconnected detected (ch=%d, se=%d, status=0x%08X)\n",
+                               (int)chState, (int)seState, connectStatus);
+                        connected = false;
+                        if (autoReconnectEnabled && !isReconnecting) {
+                            shouldReconnect = true;
+                        }
+                        if (!disconnectEventSent.exchange(true)) {
+                            tsfn.NonBlockingCall([](Napi::Env env, Napi::Function jsCallback) {
+                                Napi::Object eventObj = Napi::Object::New(env);
+                                eventObj.Set("event", Napi::String::New(env, "closed"));
+                                jsCallback.Call({Napi::String::New(env, "conn"), eventObj});
+                            });
+                        }
+                    }
                 }
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            // Не держим mutex во время sleep — JS-вызовы не должны блокироваться
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
     });
 }
